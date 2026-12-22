@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { cloneElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 
 export function cn(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -80,12 +80,14 @@ export function Field({
   label: string;
   hint?: ReactNode;
   error?: string;
-  children: ReactNode;
+  /** 单个输入控件 */
+  children: ReactElement<{ "aria-label"?: string }>;
 }) {
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
-      {children}
+      {/* 名称只取标题，否则下拉框的选项文字也会算进可访问名称 */}
+      {cloneElement(children, { "aria-label": label })}
       {hint && <span className="text-xs text-muted">{hint}</span>}
       {error && <span className="text-xs text-bad">{error}</span>}
     </label>

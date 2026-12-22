@@ -1,0 +1,20 @@
+/** 所有后台任务的类型和入参。新增任务时在这里登记，并在 handlers.ts 里实现。 */
+export type JobInputs = {
+  /** 演示任务：用来检查队列和进度是否正常 */
+  demo: { steps: number; delayMs: number; failAt?: number };
+};
+
+export type JobType = keyof JobInputs;
+
+export type JobContext<T extends JobType> = {
+  jobId: string;
+  userId: string;
+  input: JobInputs[T];
+  /** 更新进度，progress 为 0～1 */
+  report: (progress: number, stage: string) => Promise<void>;
+};
+
+/** 处理函数必须可以重复执行：worker 崩溃后，任务会从头再跑一次。 */
+export type JobHandlers = {
+  [T in JobType]: (ctx: JobContext<T>) => Promise<Record<string, unknown> | void>;
+};

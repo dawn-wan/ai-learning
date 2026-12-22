@@ -41,6 +41,7 @@ test("做错 → 看到错因 → 修改 → 强化 → 攻克", async ({ page }
 
   for (const count of [2, 1, 1]) {
     await item.getByRole("button", { name: "强化这道题" }).click();
+    await page.waitForURL(/\/practice\//);
     await expect(page.getByText("单选题")).toBeVisible({ timeout: 30_000 });
     for (let i = 0; i < count; i++) {
       await answerDemo(page, true);

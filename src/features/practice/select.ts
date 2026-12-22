@@ -35,12 +35,13 @@ export function planSlots(
 
 /**
  * 从题库给每个位置选题：只选没做过的，难度相差不超过 1，优先通过校验的。
- * 选不到的留空，由后台任务出题。reuse 为 true 时允许选做过的（最久没做的优先）。
+ * 选不到的留空，由后台任务出题。reuse 为 true 时允许选做过的（最久没做的优先），
+ * anyType 为 true 时题型不同也可以（同题型优先）。
  */
 export async function pickFromBank<T extends SessionItem | Slot>(
   userId: string,
   slots: T[],
-  opts: { reuse?: boolean; exclude?: string[] } = {},
+  opts: { reuse?: boolean; exclude?: string[]; anyType?: boolean } = {},
 ): Promise<(T & { questionId: string | null })[]> {
   const kpIds = [...new Set(slots.map((s) => s.kpId))];
   if (!kpIds.length) return [];
@@ -86,7 +87,7 @@ export async function pickFromBank<T extends SessionItem | Slot>(
           (opts.reuse
             ? true
             : r.done === 0 &&
-              r.type === slot.type &&
+              (opts.anyType || r.type === slot.type) &&
               Math.abs(r.difficulty - slot.difficulty) <= 1),
       )
       .sort(

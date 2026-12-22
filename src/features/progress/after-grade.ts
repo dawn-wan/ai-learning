@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { attempts, practiceSessions, questionKps } from "@/db/schema";
-import { requestDiagnosis, syncMistake } from "@/features/mistakes/sync";
+import { recordReview, syncKpCards, syncMistakeCard } from "@/features/review/cards";
+import { isWrong, requestDiagnosis, syncMistake } from "@/features/mistakes/sync";
 import { recalcMastery } from "./mastery";
 
 /**
@@ -18,12 +19,19 @@ export async function afterGrade(userId: string, attemptId: string) {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${row.attempt.goalId}::text, 0))`,
     );
-    const { mistakeId, kpIds } = await syncMistake(tx, userId, row.attempt, row.session);
+    const { attempt, session } = row;
+    const item = session.items.find((i) => i.questionId === attempt.questionId);
+    const { mistakeId, kpIds } = await syncMistake(tx, userId, attempt, session);
     const links = await tx
       .select({ kpId: questionKps.kpId })
       .from(questionKps)
       .where(eq(questionKps.questionId, row.attempt.questionId));
-    await recalcMastery(userId, row.attempt.goalId, [...links.map((l) => l.kpId), ...kpIds], tx);
+    const affected = [...links.map((l) => l.kpId), ...kpIds];
+    await recalcMastery(userId, attempt.goalId, affected, tx);
+    // 先写复习记录：已经复习过的卡不会因为这次做错而被去掉
+    if (item?.cardId) await recordReview(tx, attempt, item.cardId, isWrong(attempt));
+    await syncKpCards(tx, userId, attempt, affected);
+    if (item?.mistakeId) await syncMistakeCard(tx, userId, attempt, item.mistakeId);
     return mistakeId;
   });
   // 事务提交后再入队，否则 worker 可能先于提交读到旧数据

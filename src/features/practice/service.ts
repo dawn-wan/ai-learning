@@ -13,6 +13,7 @@ import { getGoal } from "@/features/goals/service";
 import { enqueueJob, findActiveJob } from "@/features/jobs/service";
 import { getLesson } from "@/features/lessons/service";
 import { diagnoseJobKey } from "@/features/mistakes/sync";
+import { advancePlacement, warmupPlacement } from "@/features/placement/service";
 import { unusedVariants, variantRequest } from "@/features/mistakes/service";
 import { assertPoints, generateQuestions } from "@/features/questions/pipeline";
 import type { QuestionRow } from "@/features/questions/service";
@@ -102,6 +103,8 @@ export async function prefetchQuiz(userId: string, lessonId: string) {
   if (!(await listQuizzes(lessonId)).length) await startQuiz(userId, lessonId);
 }
 
+const slotKey = (i: SessionItem) => [i.kpId, i.type, i.difficulty, i.mistakeId, i.level].join("/");
+
 /** 给空缺的位置出题。相同要求的合并成一批。 */
 export async function prepareSession({ userId, input, report }: JobContext<"session_prepare">) {
   const db = getDb();
@@ -112,8 +115,13 @@ export async function prepareSession({ userId, input, report }: JobContext<"sess
   let items = await pickFromBank(userId, session.items);
   const missing = Map.groupBy(
     items.filter((i) => !i.questionId),
-    (i) => [i.kpId, i.type, i.difficulty, i.mistakeId, i.level].join("/"),
+    slotKey,
   );
+  if (session.mode === "placement" && session.items.length === 1) {
+    await warmupPlacement(userId, goal.spec, goal.syllabusId, report);
+    items = await pickFromBank(userId, items, { anyType: true });
+    items.filter((i) => i.questionId).forEach((i) => missing.delete(slotKey(i)));
+  }
   let done = 0;
   for (const group of missing.values()) {
     const { kpId, type, difficulty, mistakeId, level } = group[0];
@@ -143,7 +151,7 @@ export async function prepareSession({ userId, input, report }: JobContext<"sess
   await db
     .update(practiceSessions)
     .set({ items, status: "active" })
-    .where(eq(practiceSessions.id, session.id));
+    .where(and(eq(practiceSessions.id, session.id), eq(practiceSessions.status, "preparing")));
 }
 
 async function getSessionRow(userId: string, id: string) {
@@ -360,11 +368,13 @@ export async function submitAnswer(
   if (!row) return;
   if (grade) await applyGrade(userId, row.id, grade);
   else await requestGrading(userId, row.id);
+  if (session.mode === "placement") await advancePlacement(userId, session.id);
 }
 
 /** 看下一级提示。第三级是看答案，走放弃作答。 */
 export async function nextHint(userId: string, sessionId: string, questionId: string) {
   const { session, question } = await openQuestion(userId, sessionId, questionId);
+  if (session.mode === "placement") throw new AppError("摸底测试不提供提示");
   const level = Math.min(question.hints.length, (session.hints[questionId] ?? 0) + 1);
   await getDb()
     .update(practiceSessions)
@@ -376,7 +386,10 @@ export async function nextHint(userId: string, sessionId: string, questionId: st
 
 export async function finishSession(userId: string, id: string) {
   const session = await getSessionRow(userId, id);
-  if (session.status === "preparing") throw new AppError("题目还没有准备好");
+  // 摸底可以随时结束，不必等下一题
+  if (session.status === "preparing" && session.mode !== "placement") {
+    throw new AppError("题目还没有准备好");
+  }
   await getDb()
     .update(practiceSessions)
     .set({ status: "submitted", submittedAt: session.submittedAt ?? new Date() })

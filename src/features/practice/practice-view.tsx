@@ -6,6 +6,7 @@ import { JobProgress } from "@/components/job-progress";
 import { MathMarkdown } from "@/components/math-markdown";
 import { Badge, Button, Card, cn, Notice, PageHeader } from "@/components/ui";
 import { useAction } from "@/components/use-action";
+import { PLACEMENT } from "@/core/placement";
 import { Stem } from "@/features/questions/question-body";
 import { QUESTION_TYPES } from "@/features/questions/types";
 import { call } from "@/lib/client";
@@ -19,7 +20,7 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
   const router = useRouter();
   const [session, setSession] = useState(initial);
   const firstOpen = initial.questions.findIndex((q) => !q.result);
-  const [index, setIndex] = useState(Math.max(0, firstOpen));
+  const [chosen, setIndex] = useState(Math.max(0, firstOpen));
   const { run, busy, error } = useAction();
   const url = `/api/practice-sessions/${session.id}`;
   const reload = async () => {
@@ -27,14 +28,29 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
     if (next) setSession(next);
   };
 
+  // 摸底一次一题，做完自动到下一题，全部结束后再看对错
+  const placement = session.mode === "placement";
+  const open = session.questions.findIndex((x) => !x.result);
+  const index = placement ? Math.max(0, open) : chosen;
+  const answered = session.questions.filter((x) => x.result).length;
+  const finish = async () => {
+    const ok = await run(() => call(`${url}/finish`, "POST"), { refresh: false });
+    if (ok) router.push(`/practice/${session.id}/result`);
+  };
+
   if (session.status === "preparing") {
     return (
       <>
-        <PageHeader title={session.title} />
+        <PageHeader title={session.title} description={placement && `已完成 ${answered} 题`} />
         {session.jobId ? (
           <JobProgress jobId={session.jobId} label="准备题目" onDone={reload} />
         ) : (
           <Notice tone="bad">没有找到出题任务，请重新创建练习。</Notice>
+        )}
+        {placement && answered > 0 && (
+          <Button variant="ghost" className="mt-4" disabled={busy} onClick={finish}>
+            不等了，直接看结果
+          </Button>
         )}
       </>
     );
@@ -42,11 +58,43 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
 
   const { questions } = session;
   const q = questions[index];
-  const answered = questions.filter((x) => x.result).length;
-  const finish = async () => {
-    const ok = await run(() => call(`${url}/finish`, "POST"), { refresh: false });
-    if (ok) router.push(`/practice/${session.id}/result`);
-  };
+  if (placement) {
+    return (
+      <>
+        <PageHeader
+          title={session.title}
+          description={`已完成 ${answered} 题，最多 ${PLACEMENT.max} 题。不会的直接跳过，结果会更准。`}
+        />
+        {open >= 0 ? (
+          <Card>
+            <QuestionPanel
+              key={q.id}
+              sessionId={session.id}
+              question={q}
+              placement
+              onSession={setSession}
+              onChange={reload}
+            />
+          </Card>
+        ) : (
+          <Notice>测完了，看看结果。</Notice>
+        )}
+        {error && (
+          <div className="mt-4">
+            <Notice tone="bad">{error}</Notice>
+          </div>
+        )}
+        <Button
+          className="mt-4"
+          variant={open >= 0 ? "ghost" : "primary"}
+          disabled={busy || !answered}
+          onClick={finish}
+        >
+          {open >= 0 ? "提前结束" : "查看结果"}
+        </Button>
+      </>
+    );
+  }
   return (
     <>
       <PageHeader
@@ -119,11 +167,13 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
 function QuestionPanel({
   sessionId,
   question: q,
+  placement = false,
   onSession,
   onChange,
 }: {
   sessionId: string;
   question: PracticeQuestion;
+  placement?: boolean;
   onSession: (s: PracticeSession) => void;
   onChange: () => void;
 }) {
@@ -193,7 +243,7 @@ function QuestionPanel({
             <Button type="submit" disabled={busy || !isAnswered(answer)}>
               {busy ? "提交中" : "提交"}
             </Button>
-            {q.hintLevel < 2 && (
+            {!placement && q.hintLevel < 2 && (
               <Button
                 variant="secondary"
                 disabled={busy}
@@ -215,10 +265,12 @@ function QuestionPanel({
               variant="ghost"
               disabled={busy}
               onClick={() => {
-                if (confirm("看答案后这道题记 0 分，确定吗？")) submit({ kind: "giveup" });
+                if (placement || confirm("看答案后这道题记 0 分，确定吗？")) {
+                  submit({ kind: "giveup" });
+                }
               }}
             >
-              不会，看答案
+              {placement ? "不会，跳过" : "不会，看答案"}
             </Button>
           </div>
           {error && (

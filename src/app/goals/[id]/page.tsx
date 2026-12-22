@@ -5,6 +5,8 @@ import { GoalActions } from "@/features/goals/goal-actions";
 import { getGoal, latestSyllabusJob } from "@/features/goals/service";
 import { GOAL_TYPES } from "@/features/goals/spec";
 import { listLessons } from "@/features/lessons/service";
+import { latestPlacement } from "@/features/placement/service";
+import { StartButton } from "@/features/practice/start-button";
 import { MasteryMap } from "@/features/progress/mastery-map";
 import { loadMastery } from "@/features/progress/queries";
 import { countUnverified, loadSyllabus } from "@/features/syllabus/service";
@@ -43,11 +45,12 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
       </>
     );
   }
-  const [{ modules }, lessons, unverified, mastery] = await Promise.all([
+  const [{ modules }, lessons, unverified, mastery, placement] = await Promise.all([
     loadSyllabus(goal.syllabusId),
     listLessons(id),
     countUnverified(goal.syllabusId),
     loadMastery(id),
+    latestPlacement(id),
   ]);
   const done = lessons.filter((l) => l.completedAt).length;
   const next = lessons.find((l) => !l.completedAt);
@@ -63,6 +66,19 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
             </Link>
             或逐项核对。
           </Notice>
+        )}
+        {placement?.status !== "submitted" && (
+          <Card className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">先做一次摸底测试</h2>
+              <p className="mt-1 text-sm text-muted">
+                15～25 题，根据作答调整难度，找出已经会的和薄弱的地方。也可以跳过，直接开始学习。
+              </p>
+            </div>
+            <StartButton url={`/api/goals/${id}/placement`}>
+              {placement ? "继续摸底" : "开始摸底"}
+            </StartButton>
+          </Card>
         )}
         <Card>
           <div className="flex flex-wrap items-center gap-4">

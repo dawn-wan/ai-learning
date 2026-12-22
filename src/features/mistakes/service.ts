@@ -138,8 +138,18 @@ export async function trainingItems(
   const n = Math.min(batchSize(state), remainingToday(m.events, today));
   if (!n) return [];
   const level = state.stage as VariantLevel;
-  const db = getDb();
-  const [q] = await db
+  const base = await trainingBase(m, level);
+  if (!base) return [];
+  const ready = await unusedVariants(m.questionId, level);
+  return Array.from({ length: n }, (_, i) => ({ ...base, questionId: ready[i] ?? null }));
+}
+
+/** 衍生题和原题同知识点、同题型；迁移题难一级，因为做不下去而放弃的降一级。 */
+export async function trainingBase(
+  m: typeof mistakes.$inferSelect,
+  level: VariantLevel,
+): Promise<Omit<SessionItem, "questionId"> | null> {
+  const [q] = await getDb()
     .select({ type: questions.type, difficulty: questions.difficulty, kpId: questionKps.kpId })
     .from(questions)
     .innerJoin(
@@ -147,19 +157,15 @@ export async function trainingItems(
       and(eq(questionKps.questionId, questions.id), eq(questionKps.isPrimary, true)),
     )
     .where(eq(questions.id, m.questionId));
-  if (!q) return [];
-  // 因为做不下去而放弃的，先降低难度
+  if (!q) return null;
   const shift = level === "transfer" ? 1 : m.cause === "time" ? -1 : 0;
-  const difficulty = Math.min(5, Math.max(1, q.difficulty + shift));
-  const ready = await unusedVariants(m.questionId, level);
-  return Array.from({ length: n }, (_, i) => ({
+  return {
     kpId: q.kpId,
     type: q.type,
-    difficulty,
-    questionId: ready[i] ?? null,
+    difficulty: Math.min(5, Math.max(1, q.difficulty + shift)),
     mistakeId: m.id,
     level,
-  }));
+  };
 }
 
 /** 已经生成但没做过的衍生题。 */

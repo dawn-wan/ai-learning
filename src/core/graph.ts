@@ -13,6 +13,10 @@ function reachable(start: string, next: Map<string, string[]>): Set<string> {
   return seen;
 }
 
+/** 直接或间接以 id 为前置的所有知识点。 */
+export const descendants = (id: string, edges: { from: string; to: string }[]) =>
+  reachable(id, adjacency(edges));
+
 function adjacency(edges: { from: string; to: string }[]) {
   const next = new Map<string, string[]>();
   for (const e of edges) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);

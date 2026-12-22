@@ -50,6 +50,13 @@
       "when": 1797944442199,
       "tag": "0006_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797944943151,
+      "tag": "0007_plan",
+      "breakpoints": true
     }
   ]
 }

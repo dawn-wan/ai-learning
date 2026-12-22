@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ButtonLink, Card, PageHeader } from "@/components/ui";
+import { PlacementSummary } from "@/features/placement/placement-summary";
+import { placementSummary } from "@/features/placement/service";
 import { ResultItem } from "@/features/practice/result-item";
 import { getSession } from "@/features/practice/service";
 import { Stem } from "@/features/questions/question-body";
@@ -11,7 +13,8 @@ export const metadata: Metadata = { title: "练习结果" };
 
 export default async function ResultPage({ params }: PageProps<"/practice/[id]/result">) {
   const { id } = await params;
-  const session = await orNotFound(getSession(await getCurrentUserId(), id));
+  const userId = await getCurrentUserId();
+  const session = await orNotFound(getSession(userId, id));
   if (session.status !== "submitted") redirect(`/practice/${id}`);
   const done = session.questions.filter((q) => q.result);
   const valid = done.filter((q) => !q.result!.voided);
@@ -25,10 +28,12 @@ export default async function ResultPage({ params }: PageProps<"/practice/[id]/r
     ["完成", `${done.length} / ${session.questions.length} 题`],
     ["用时", minutes < 1 ? "不到 1 分钟" : `${Math.round(minutes)} 分钟`],
   ];
+  const placement =
+    session.mode === "placement" ? await placementSummary(userId, id, session.goalId) : null;
   return (
     <>
       <PageHeader
-        title="练习结果"
+        title={placement ? "摸底结果" : "练习结果"}
         description={session.title}
         actions={
           <ButtonLink
@@ -54,6 +59,7 @@ export default async function ResultPage({ params }: PageProps<"/practice/[id]/r
           </p>
         )}
       </Card>
+      {placement && <PlacementSummary modules={placement} />}
       <ol className="flex flex-col gap-4">
         {session.questions.map((q, i) => (
           <li key={q.id}>

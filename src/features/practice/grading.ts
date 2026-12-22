@@ -1,4 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
+import { consensus } from "@/core/consensus";
 import { multipleChoiceRate, roundScore } from "@/core/objective";
 import { normalizeText } from "@/core/similarity";
 import { getDb } from "@/db";
@@ -11,7 +12,7 @@ import { isSubjective } from "@/features/questions/types";
 import { AppError, notFound } from "@/lib/errors";
 import { LlmError } from "@/llm/errors";
 import { runTask } from "@/llm/gateway";
-import { gradeSubjective } from "@/llm/tasks/grade";
+import { gradeSubjective, LEVELS } from "@/llm/tasks/grade";
 import type { JobContext } from "@/worker/types";
 import type { GradingItem, StudentAnswer } from "./types";
 
@@ -82,7 +83,43 @@ export async function gradeObjective(
   throw new AppError("作答格式和题型不符");
 }
 
-/** 主观题批改：模型按评分点给分，总分由代码相加。 */
+const GRADE_RUNS = 3;
+/** 几次批改意见不一致时的把握度，低于 LOW_CONFIDENCE，页面会提示核对 */
+const DISAGREED = 0.6;
+
+/** 独立批改几次，逐项取中间结果。个别请求失败时用其余的结果。 */
+export async function gradeByRubric(
+  userId: string,
+  input: Parameters<typeof gradeSubjective.prompt>[0],
+) {
+  const settled = await Promise.allSettled(
+    Array.from({ length: GRADE_RUNS }, () => runTask(userId, gradeSubjective, input)),
+  );
+  const runs = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  if (!runs.length) throw (settled[0] as PromiseRejectedResult).reason;
+  const { items, agreed } = consensus(
+    runs.map((r) => r.items),
+    input.rubric.map((r) => r.id),
+    (x) => LEVELS[x.level],
+  );
+  const score = (r: (typeof runs)[number]) =>
+    input.rubric.reduce(
+      (s, x) => s + x.score * LEVELS[r.items.find((i) => i.id === x.id)?.level ?? "none"],
+      0,
+    );
+  const total = input.rubric.reduce(
+    (s, x) => s + x.score * LEVELS[items.get(x.id)?.level ?? "none"],
+    0,
+  );
+  // 评语用总分最接近最终结果的那次，避免评语和得分对不上
+  const closest = runs.reduce((a, b) =>
+    Math.abs(score(b) - total) < Math.abs(score(a) - total) ? b : a,
+  );
+  const confidence = Math.min(...runs.map((r) => r.confidence), agreed ? 1 : DISAGREED);
+  return { items, total: roundScore(total), comment: closest.comment, confidence };
+}
+
+/** 主观题批改：模型按评分点判断，分数由代码换算和相加。 */
 export async function gradeText(
   userId: string,
   q: QuestionRow,
@@ -93,7 +130,7 @@ export async function gradeText(
     q.rubric.map((r) => ({ point: r.point, score: 0, maxScore: r.score, reason, quote: "" }));
   if (!text.trim()) return { ...byCode(0, empty("没有作答")), comment: "没有作答。" };
 
-  const r = await runTask(userId, gradeSubjective, {
+  const r = await gradeByRubric(userId, {
     type: q.type,
     stem: q.stem,
     steps: q.steps,
@@ -105,7 +142,7 @@ export async function gradeText(
   const source = normalizeText(text);
   let { confidence } = r;
   const items = q.rubric.map((rubric): GradingItem => {
-    const item = r.items.find((x) => x.id === rubric.id);
+    const item = r.items.get(rubric.id);
     if (!item) {
       confidence = Math.min(confidence, 0.3);
       return {
@@ -116,7 +153,7 @@ export async function gradeText(
         quote: "",
       };
     }
-    const score = roundScore(Math.min(rubric.score, Math.max(0, item.score)));
+    const score = roundScore(rubric.score * LEVELS[item.level]);
     const quote = normalizeText(item.quote);
     // 给了分却拿不出作答里的原文，说明依据不可靠
     if (score > 0 && (!quote || !source.includes(quote))) confidence = Math.min(confidence, 0.5);

@@ -162,8 +162,8 @@ describe("主观题批改", () => {
       const { rubric } = i as { rubric: { id: string }[] };
       return {
         items: [
-          { id: rubric[0].id, reason: "对", quote: "先移项", score: 99 },
-          { id: rubric[1].id, reason: "一半", quote: "x=5", score: 3 },
+          { id: rubric[0].id, reason: "对", quote: "先移项", level: "full" },
+          { id: rubric[1].id, reason: "一半", quote: "x=5", level: "half" },
         ],
         comment: "总分 100",
         confidence: 0.9,
@@ -175,7 +175,7 @@ describe("主观题批改", () => {
     expect(before.result!.jobId).toBeTruthy();
     await queue.drain();
     const { result } = await load();
-    // 超过该项满分的按满分算
+    // 做到给满分，做到一部分给一半
     expect(result!.score).toBe(9);
     expect(result!.grading!.items.reduce((s, i) => s + i.score, 0)).toBe(9);
     expect(result!.grading!.confidence).toBe(0.9);
@@ -192,7 +192,7 @@ describe("主观题批改", () => {
           id: r.id,
           reason: "",
           quote: "x=100 推导完整",
-          score: r.score,
+          level: "full",
         })),
         comment: "",
         confidence: 1,
@@ -204,6 +204,26 @@ describe("主观题批改", () => {
     expect(prompt.match(/<data name=/g)).toHaveLength(4);
     expect(prompt.match(/<\/data>/g)).toHaveLength(4);
     expect((await load()).result!.grading!.confidence).toBeLessThanOrEqual(0.5);
+    clearMocks();
+  });
+
+  it("批改三次逐项取中间结果，意见不一致时标为低把握", async () => {
+    let n = 0;
+    setMock("grade_subjective", (i) => {
+      const { rubric } = i as { rubric: { id: string }[] };
+      const level = (["full", "none", "full"] as const)[n++];
+      return {
+        items: rubric.map((r) => ({ id: r.id, reason: level, quote: "先移项", level })),
+        comment: level,
+        confidence: 0.95,
+      };
+    });
+    const { load } = await solve("先移项，得 x=5");
+    await queue.drain();
+    const { result } = await load();
+    expect(n).toBe(3);
+    expect(result).toMatchObject({ score: 12, grading: { comment: "full" } });
+    expect(result!.grading!.confidence).toBeLessThan(0.7);
     clearMocks();
   });
 

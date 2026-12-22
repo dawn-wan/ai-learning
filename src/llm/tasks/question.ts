@@ -55,7 +55,7 @@ const TYPE_RULES: Record<QuestionType, string> = {
   judge: "判断题：stem 是一个能明确判断对错的陈述，答案放 judgeAnswer。对和错要大致各半。",
   fill: "填空题：题干里每个空写成 ____（四个下划线），blanks 按顺序给出每个空的答案；同一个空有多种等价写法时都列出来。每个空只有唯一确定的结果，不要出开放式的空。",
   solve:
-    "解答题：finalAnswer 写最终结果，简短，能和别人的结果直接比对。rubric 按步骤给分，每项写明做到什么给几分。不要出纯证明题和需要画图的题。",
+    "解答题：finalAnswer 写最终结果，简短，能和别人的结果直接比对。rubric 按步骤给分，每个评分点只考查一件事，写明做到什么算达成；方法和计算结果分成两个评分点。不要出纯证明题和需要画图的题。",
   writing:
     '写作题：stem 写清楚情境、内容要求和字数。rubric 按内容、结构、语言等方面给分，每项写明评分标准。finalAnswer 填 ""，steps 写写作思路。',
 };
@@ -167,7 +167,7 @@ function demoDraft(input: GenerateInput, n: number): QuestionDraft {
 export const questionGenerate = defineTask({
   name: "question_generate",
   task: "question_generate",
-  version: 1,
+  version: 2,
   timeoutMs: 240_000,
   schema: z.object({ questions: z.array(draftSchema).min(1).max(10) }),
   instructions: `你是资深命题老师。按要求出题，每道题都必须正确、无歧义、条件完整。

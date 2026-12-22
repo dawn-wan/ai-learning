@@ -1,13 +1,14 @@
 import { CAUSE_KEYS, type Cause } from "@/core/causes";
 import { matchAnswer } from "@/core/answer-match";
 import { unknownNumbers } from "@/core/number-check";
+import { gradeByRubric } from "@/features/practice/grading";
 import { verifyOnce } from "@/features/questions/pipeline";
 import { checkDraft } from "@/features/questions/rules";
 import type { QuestionType } from "@/features/questions/types";
 import { runTask } from "@/llm/gateway";
 import { errorDiagnose } from "@/llm/tasks/diagnose";
 import { goalClarify } from "@/llm/tasks/goal";
-import { gradeSubjective } from "@/llm/tasks/grade";
+import type { gradeSubjective } from "@/llm/tasks/grade";
 import { answerEquivalence, questionGenerate, questionSolve } from "@/llm/tasks/question";
 import { reportSummary } from "@/llm/tasks/report";
 
@@ -102,7 +103,8 @@ const SERIES = {
   ],
   appeal: "",
 };
-const GRADES: [typeof QUADRATIC | typeof SERIES, string, string, number, number][] = [
+type Question = Omit<Parameters<typeof gradeSubjective.prompt>[0], "answer">;
+const GRADES: [Question, string, string, number, number][] = [
   [QUADRATIC, "标准解法", "(x-1)(x-3)=0，所以 x=1 或 x=3", 12, 12],
   [
     QUADRATIC,
@@ -128,32 +130,55 @@ const GRADES: [typeof QUADRATIC | typeof SERIES, string, string, number, number]
   [SERIES, "另一种公式", "S10=10*1+10*9/2*2=10+90=100", 12, 12],
 ];
 
-const scoreOf = async (userId: string, q: (typeof GRADES)[number][0], answer: string) => {
-  const r = await runTask(userId, gradeSubjective, { ...q, answer });
-  return r.items.reduce((s, i) => s + i.score, 0);
+const WRITING = {
+  type: "writing" as const,
+  stem: "Write an email to your friend Tom, inviting him to your school's sports meeting next Friday. Write about 60 words.",
+  steps: ["说明活动内容和时间", "表达邀请并期待回复"],
+  final: "",
+  rubric: [
+    { id: "r1", point: "内容完整：活动、时间、邀请", score: 6 },
+    { id: "r2", point: "语言准确：语法和拼写", score: 6 },
+    { id: "r3", point: "表达连贯，格式符合书信要求", score: 3 },
+  ],
+  appeal: "",
+};
+/** 部分得分的作答最容易批得忽高忽低 */
+const STABLE: [Question, string, string][] = [
+  [SERIES, "前一步算错、方法正确", GRADES[9][2]],
+  [QUADRATIC, "符号错误", "(x+1)(x+3)=0，所以 x=-1 或 x=-3"],
+  [QUADRATIC, "漏掉一个根", "x^2-4x+3=0，(x-1)(x-3)=0，所以 x=1"],
+  [
+    WRITING,
+    "有语法错误的作文",
+    "Dear Tom, I am writing to invite you to our school sports meeting. It will be hold on next Friday. There is many interesting games and you can watch me running. I hope you can come and we will have a good time together. Please tell me if you are free. Yours, Li Ming",
+  ],
+];
+
+const scoreOf = async (userId: string, q: Question, answer: string) => {
+  const { total } = await gradeByRubric(userId, { ...q, answer });
+  return total;
 };
 
 const grade: EvalCase[] = [
   ...GRADES.map(([q, name, answer, min, max]): EvalCase => ({
     task: "grade_subjective",
     name,
-    calls: 1,
+    calls: 3,
     async run(userId) {
       const score = await scoreOf(userId, q, answer);
       return expectThat(score >= min && score <= max, `给了 ${score} 分，应在 ${min}～${max}`);
     },
   })),
-  {
+  ...STABLE.map(([q, name, answer]): EvalCase => ({
     task: "grade_subjective",
-    name: "同一份作答批改 5 次，最高和最低相差不超过满分的 10%",
-    calls: 5,
+    name: `批改 5 次相差不超过满分的 10%：${name}`,
+    calls: 15,
     async run(userId) {
-      const [q, , answer] = GRADES[9];
-      const scores: number[] = [];
-      for (let i = 0; i < 5; i++) scores.push(await scoreOf(userId, q, answer));
-      return expectThat(Math.max(...scores) - Math.min(...scores) <= 1.2, scores);
+      const scores = await Promise.all([1, 2, 3, 4, 5].map(() => scoreOf(userId, q, answer)));
+      const total = q.rubric.reduce((s, r) => s + r.score, 0);
+      return expectThat(Math.max(...scores) - Math.min(...scores) <= total * 0.1, scores);
     },
-  },
+  })),
 ];
 
 // ── 错因分析 ─────────────────────────────────────────────

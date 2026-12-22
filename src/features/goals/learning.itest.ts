@@ -175,7 +175,10 @@ describe("图谱生成", () => {
     await retryJob(userId, jobId);
     await queue.drain();
     expect((await getJob(userId, jobId)).status).toBe("succeeded");
-    expect(asked).toEqual(["函数", "数列"]);
+    // 其他模块的结果已保留，只补失败的那个，也不会重复写入
+    expect(asked).toEqual(["函数"]);
+    const { modules } = await loadSyllabus((await getGoal(userId, id)).syllabusId);
+    expect(modules.map((m) => m.points.length)).toEqual([1, 1, 1]);
   });
 });
 

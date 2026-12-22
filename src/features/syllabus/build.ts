@@ -11,9 +11,12 @@ import {
   syllabusModules,
   syllabusPoints,
 } from "@/llm/tasks/syllabus";
+import { mapLimit } from "@/lib/map-limit";
 import type { JobContext } from "@/worker/types";
 import { mergeOutline, splitOutline, type OutlineModule } from "./outline";
 import { afterSyllabusChange, loadSyllabus } from "./service";
+
+const POINT_CONCURRENCY = 4;
 
 /**
  * 生成图谱：模块 → 逐个模块的知识点 → 前置关系。
@@ -46,25 +49,40 @@ export async function buildSyllabus({ userId, input, report }: JobContext<"sylla
   }
 
   const { modules } = current;
-  for (const [i, m] of modules.entries()) {
-    if (m.points.length) continue;
-    await report(0.1 + (0.7 * i) / modules.length, `知识点 ${i + 1}/${modules.length}：${m.name}`);
-    const { points } = await runTask(userId, syllabusPoints, {
-      spec,
-      module: { name: m.name, description: m.description, pointCount: m.estMinutes },
-      otherModules: modules.filter((x) => x.id !== m.id).map((x) => x.name),
-    });
-    await db.insert(knowledgePoints).values(
-      points.map((p, sort) => ({
-        userId,
-        syllabusId,
-        parentId: m.id,
-        level: "point" as const,
-        ...p,
-        sort,
-      })),
+  let done = modules.filter((m) => m.points.length).length;
+  const progress = () =>
+    report(
+      0.1 + (0.7 * done) / modules.length,
+      `生成知识点：已完成 ${done} / ${modules.length} 个模块`,
     );
-  }
+  await progress();
+  const missing = modules.filter((m) => !m.points.length);
+  const errors: unknown[] = [];
+  await mapLimit(missing, POINT_CONCURRENCY, async (m) => {
+    try {
+      const { points } = await runTask(userId, syllabusPoints, {
+        spec,
+        module: { name: m.name, description: m.description, pointCount: m.estMinutes },
+        otherModules: modules.filter((x) => x.id !== m.id).map((x) => x.name),
+      });
+      await db.insert(knowledgePoints).values(
+        points.map((p, sort) => ({
+          userId,
+          syllabusId,
+          parentId: m.id,
+          level: "point" as const,
+          ...p,
+          sort,
+        })),
+      );
+      done++;
+      await progress();
+    } catch (e) {
+      errors.push(e);
+    }
+  });
+  // 等全部模块结束再报错，否则立刻重试会和还在进行的请求重复写入
+  if (errors.length) throw errors[0];
 
   await report(0.85, "整理前置关系");
   const loaded = await loadSyllabus(syllabusId);

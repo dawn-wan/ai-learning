@@ -24,6 +24,7 @@ import {
 import { AppError } from "@/lib/errors";
 import { clearMocks, setMock } from "@/llm/adapters/mock";
 import { gatewayConfig } from "@/llm/gateway";
+import { demoSpec } from "@/test-goal";
 import { createTestUser } from "@/test-utils";
 import { createTestQueue } from "@/worker/test-queue";
 import { clarifyGoal, createGoal, deleteGoal, draftGoal, getGoal, listGoals } from "./service";
@@ -33,22 +34,6 @@ const queue = createTestQueue();
 beforeAll(() => void (gatewayConfig.backoffMs = 0));
 afterEach(clearMocks);
 afterAll(closeDb);
-
-export const demoSpec: GoalSpec = {
-  type: "exam",
-  title: "高考数学 120 分",
-  subject: "数学",
-  examName: "高考",
-  examVariant: "新课标 I 卷",
-  examDate: "2099-06-07",
-  targetScore: 120,
-  totalScore: 150,
-  currentLevel: "基础一般",
-  dailyMinutes: 60,
-  studyDays: [1, 2, 3, 4, 5, 6, 7],
-  detailLevel: "normal",
-  notes: "",
-};
 
 async function demoUser() {
   const userId = await createTestUser();

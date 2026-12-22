@@ -75,6 +75,9 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
             <ButtonLink variant="secondary" href={`/goals/${id}/syllabus`}>
               知识点图谱
             </ButtonLink>
+            <ButtonLink variant="secondary" href={`/goals/${id}/questions`}>
+              题库
+            </ButtonLink>
           </div>
         </Card>
         {modules.map((m) => {

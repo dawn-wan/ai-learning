@@ -1,3 +1,4 @@
+import type { QuestionType } from "@/features/questions/types";
 import type { RewriteMode } from "@/features/lessons/blocks";
 
 /** 所有后台任务的类型和入参。新增任务时在这里登记，并在 handlers.ts 里实现。 */
@@ -7,6 +8,13 @@ export type JobInputs = {
   syllabus_build: { goalId: string };
   syllabus_import: { goalId: string; text: string };
   lesson_generate: { lessonId: string };
+  question_generate: {
+    goalId: string;
+    kpId: string;
+    type: QuestionType;
+    difficulty: number;
+    count: number;
+  };
   block_rewrite: { lessonId: string; blockId: string; mode: RewriteMode };
 };
 

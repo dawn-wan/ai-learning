@@ -1,0 +1,23 @@
+name: ai-learning
+services:
+  db:
+    build:
+      context: ./docker
+      dockerfile: postgres.Dockerfile
+    image: ai-learning-postgres:17
+    environment:
+      POSTGRES_USER: ai_learning
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ai_learning_local}
+      POSTGRES_DB: ai_learning
+    ports:
+      # 只监听本机；用 5433 避免和已有的 PostgreSQL 冲突
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_learning"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  db-data:

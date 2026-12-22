@@ -25,7 +25,13 @@ import { gatewayConfig, runTask } from "./gateway";
 import { defineTask } from "./task";
 
 type Reply = { status: number; content?: string; hang?: boolean };
-type Seen = { model: string; auth: string; format?: string; messages: { role: string }[] };
+type Seen = {
+  model: string;
+  auth: string;
+  format?: string;
+  temperature?: number;
+  messages: { role: string }[];
+};
 
 /** 本地假的 OpenAI 兼容服务，用来验证真实 SDK 的请求、报错和重试。 */
 let server: Server;
@@ -57,6 +63,7 @@ beforeAll(async () => {
         model: body.model,
         auth: String(req.headers.authorization),
         format: body.response_format?.type,
+        temperature: body.temperature,
         messages: body.messages,
       });
       const reply = replies.shift() ?? ok;
@@ -210,6 +217,15 @@ describe("网关", () => {
     replies = [{ status: 400 }, { status: 400 }, ok];
     expect(await runTask(userId, sum, { a: 1, b: 2 })).toEqual({ total: 3 });
     expect(seen.map((s) => s.format)).toEqual(["json_schema", "json_object", undefined]);
+  });
+
+  it("模型不接受温度参数时去掉再试，并记住这个限制", async () => {
+    const { userId } = await setupUser();
+    replies = [{ status: 400 }, ok, ok];
+    const def = { ...sum, temperature: 0 };
+    expect(await runTask(userId, def, { a: 1, b: 2 })).toEqual({ total: 3 });
+    expect(await runTask(userId, def, { a: 1, b: 2 })).toEqual({ total: 3 });
+    expect(seen.map((s) => s.temperature)).toEqual([0, undefined, undefined]);
   });
 
   it("超时归类为 timeout，并且会重试", async () => {

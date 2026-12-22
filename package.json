@@ -19,7 +19,8 @@
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:reset": "docker compose down -v && npm run db:up && npm run db:migrate",
     "worker": "tsx --env-file=.env src/worker/main.ts",
-    "test:e2e": "next build && playwright test"
+    "test:e2e": "next build && playwright test",
+    "eval": "tsx --env-file=.env evals/run.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.127",

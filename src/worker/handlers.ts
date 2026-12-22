@@ -1,3 +1,4 @@
+import { writeSummary } from "@/features/analysis/summary";
 import { generateLesson, rewriteBlock } from "@/features/lessons/service";
 import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { generateQuestionsJob } from "@/features/questions/service";
@@ -25,5 +26,6 @@ export const handlers: JobHandlers = {
   session_prepare: prepareSession,
   grade_attempt: gradeAttemptJob,
   question_recheck: recheckQuestion,
+  report_summary: writeSummary,
   mistake_diagnose: diagnoseMistake,
 };

@@ -1,7 +1,16 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "@/db";
-import { dailyTasks, goals, lessons, mistakes, practiceSessions, reviewCards } from "@/db/schema";
+import {
+  dailyTasks,
+  goals,
+  kpEdges,
+  lessonKps,
+  lessons,
+  mistakes,
+  practiceSessions,
+  reviewCards,
+} from "@/db/schema";
 import { openLesson, setLessonCompleted } from "@/features/lessons/service";
 import { listMistakes, startTraining } from "@/features/mistakes/service";
 import { placementSummary, startPlacement } from "@/features/placement/service";
@@ -201,6 +210,25 @@ describe("每日计划", () => {
     await setLessonCompleted(ctx.userId, first.id, true);
     const after = await getTodayPlan(ctx.userId, ctx.goalId);
     expect(after.tasks[0]).toMatchObject({ done: true });
+  });
+
+  it("没有前置关系的知识点（如导入的）等同模块前面的学完再排", async () => {
+    const ctx = await createTestGoal(queue);
+    await getDb().delete(kpEdges).where(eq(kpEdges.syllabusId, ctx.syllabusId));
+    await getTodayPlan(ctx.userId, ctx.goalId);
+    const planned = await getDb()
+      .select()
+      .from(dailyTasks)
+      .where(eq(dailyTasks.goalId, ctx.goalId));
+    const links = await getDb()
+      .select({ lessonId: lessonKps.lessonId, kpId: lessonKps.kpId })
+      .from(lessonKps)
+      .innerJoin(lessons, eq(lessonKps.lessonId, lessons.id))
+      .where(eq(lessons.goalId, ctx.goalId));
+    const firsts = new Set(ctx.modules.map((m) => m.points[0].id));
+    const allowed = links.filter((l) => firsts.has(l.kpId)).map((l) => l.lessonId);
+    expect(planned.length).toBeGreaterThan(0);
+    expect(planned.every((t) => allowed.includes(t.payload.lessonId!))).toBe(true);
   });
 
   it("到期复习、错题强化和薄弱点都排进来，时间一到就停", async () => {

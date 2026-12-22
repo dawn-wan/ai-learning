@@ -11,6 +11,7 @@
   --accent: #0f6b57;
   --accent-soft: #dcefe8;
   --on-accent: #ffffff;
+  --chart: #1c8a71;
   --good: #1f7a3d;
   --good-soft: #dff1e4;
   --warn: #8a5a00;
@@ -30,6 +31,7 @@
     --accent: #5cc2a5;
     --accent-soft: #1d3a32;
     --on-accent: #0c1a15;
+    --chart: #2ba587;
     --good: #74c98d;
     --good-soft: #1c3626;
     --warn: #e2b25a;
@@ -49,6 +51,7 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
+  --color-chart: var(--chart);
   --color-good: var(--good);
   --color-good-soft: var(--good-soft);
   --color-warn: var(--warn);

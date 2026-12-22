@@ -133,7 +133,14 @@ export function QuestionResult({
           {r.grading.comment && <MathMarkdown>{r.grading.comment}</MathMarkdown>}
         </>
       )}
-      {r.mistake && !r.voided && <CauseBox mistake={r.mistake} onChange={onChange} />}
+      {r.mistake && !r.voided && (
+        <CauseBox
+          // 分析完成后只重建这一块，不影响正在填写的举报
+          key={`${r.mistake.cause}-${r.mistake.jobId}`}
+          mistake={r.mistake}
+          onChange={onChange}
+        />
+      )}
       <Solution
         {...r.solution}
         // 评分点已经在上面逐项列出

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { influence, removeCycles, topoOrder } from "./graph";
+import { influence, removeCycles, topoOrder, withDefaultPrerequisites } from "./graph";
 
 const e = (from: string, to: string, confidence = 1) => ({ from, to, confidence });
 
@@ -28,4 +28,10 @@ describe("前置关系图", () => {
     const m = influence(["a", "b", "c", "d"], [e("a", "b"), e("b", "c")]);
     expect([...m.values()]).toEqual([1, 0.5, 0, 0]);
   });
+});
+
+it("孤立的知识点默认以同模块的前一个为前置，已有关系的不变", () => {
+  const points = ["a", "b", "c", "d"].map((id) => ({ id, moduleId: id === "d" ? "n" : "m" }));
+  const edges = [{ from: "a", to: "b" }];
+  expect(withDefaultPrerequisites(points, edges)).toEqual([...edges, { from: "b", to: "c" }]);
 });

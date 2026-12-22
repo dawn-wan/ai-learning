@@ -1,4 +1,5 @@
 import type { QuestionType } from "@/features/questions/types";
+import type { Range } from "@/features/analysis/stats";
 import type { RewriteMode } from "@/features/lessons/blocks";
 
 /** 所有后台任务的类型和入参。新增任务时在这里登记，并在 handlers.ts 里实现。 */
@@ -18,6 +19,7 @@ export type JobInputs = {
   /** 给练习里空缺的位置出题 */
   session_prepare: { sessionId: string };
   grade_attempt: { attemptId: string; appeal: string };
+  report_summary: { goalId: string; days: Range };
   mistake_diagnose: { mistakeId: string };
   question_recheck: { reportId: string };
   block_rewrite: { lessonId: string; blockId: string; mode: RewriteMode };

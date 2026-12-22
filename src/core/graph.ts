@@ -78,3 +78,21 @@ export function influence(
   const max = Math.max(0, ...counts.values());
   return new Map(ids.map((id) => [id, max ? counts.get(id)! / max : 0]));
 }
+
+/**
+ * 导入或手动新增的知识点没有任何前置关系，直接排课会过早出现。
+ * 这类知识点默认以同模块的前一个为前置。points 要按学习顺序传入。
+ */
+export function withDefaultPrerequisites(
+  points: { id: string; moduleId: string | null }[],
+  edges: { from: string; to: string }[],
+): { from: string; to: string }[] {
+  const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+  const added = points.flatMap((p, i) => {
+    const before = points[i - 1];
+    return before && before.moduleId === p.moduleId && !linked.has(p.id)
+      ? [{ from: before.id, to: p.id }]
+      : [];
+  });
+  return [...edges, ...added];
+}

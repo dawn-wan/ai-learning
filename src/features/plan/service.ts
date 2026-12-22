@@ -1,14 +1,6 @@
-import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
-import { influence } from "@/core/graph";
-import {
-  feasibility,
-  kpPriority,
-  phaseOf,
-  planDay,
-  PHASES,
-  streak,
-  type PlanInput,
-} from "@/core/schedule";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { withDefaultPrerequisites } from "@/core/graph";
+import { feasibility, phaseOf, planDay, PHASES, streak, type PlanInput } from "@/core/schedule";
 import { batchSize, remainingToday, replayTraining } from "@/core/strengthen";
 import { getDb, type Tx } from "@/db";
 import {
@@ -24,6 +16,7 @@ import {
 import { getGoal, today as todayOf } from "@/features/goals/service";
 import { startTraining } from "@/features/mistakes/service";
 import { startPractice } from "@/features/practice/service";
+import { pointPriorities, weakPoints } from "@/features/progress/priority";
 import { loadMastery, type KpMastery } from "@/features/progress/queries";
 import { dueCards, startReview } from "@/features/review/service";
 import { loadSyllabus } from "@/features/syllabus/service";
@@ -77,38 +70,14 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
     loadMastery(goal.id, now),
     dueCards(userId, goal.id, now),
   ]);
-  const spread = influence(
-    points.map((p) => p.id),
+  const priority = pointPriorities(points, edges, mastery);
+  const required = withDefaultPrerequisites(
+    points.map((p) => ({ id: p.id, moduleId: p.parentId })),
     edges,
-  );
-  const priority = new Map(
-    points.map((p) => {
-      const s = mastery.get(p.id);
-      return [
-        p.id,
-        kpPriority({
-          weight: p.weight,
-          mastery: s?.mastery ?? 0.5,
-          retrievability: s?.retrievability ?? 1,
-          influence: spread.get(p.id)!,
-        }),
-      ];
-    }),
   );
   const learned = new Set(list.filter((l) => l.completedAt).flatMap((l) => l.kpIds));
 
   // 需要练习的知识点：做过题但还没到掌握。薄弱的前置排在它前面
-  const needs = (id: string) => {
-    const status = mastery.get(id)?.status;
-    return status === "weak" || (status === "learning" && mastery.get(id)!.mastery < 0.8);
-  };
-  const sorted = points
-    .filter((p) => needs(p.id))
-    .sort(
-      (a, b) =>
-        Number(mastery.get(b.id)!.status === "weak") -
-          Number(mastery.get(a.id)!.status === "weak") || priority.get(b.id)! - priority.get(a.id)!,
-    );
   const practice: string[] = [];
   const add = (id: string) => {
     if (practice.includes(id)) return;
@@ -117,7 +86,7 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
     }
     practice.push(id);
   };
-  sorted.forEach((p) => add(p.id));
+  weakPoints(points, mastery, priority).forEach((p) => add(p.id));
 
   return {
     points: new Map(points.map((p) => [p.id, p])),
@@ -149,7 +118,7 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
       (l) =>
         !l.completedAt &&
         l.kpIds.every((id) =>
-          edges
+          required
             .filter((e) => e.to === id && !l.kpIds.includes(e.from))
             .every((e) => isReady(mastery.get(e.from), learned.has(e.from))),
         ),
@@ -407,7 +376,12 @@ export type TodayPlan = Awaited<ReturnType<typeof getTodayPlan>>;
 export async function replan(userId: string, goalId: string) {
   const plan = await getTodayPlan(userId, goalId, { force: true });
   const idle = plan.tasks.filter((t) => !t.done && !t.started).map((t) => t.id);
-  if (idle.length) await getDb().delete(dailyTasks).where(inArray(dailyTasks.id, idle));
+  if (idle.length) {
+    // 读取之后刚好被开始的任务不能删
+    await getDb()
+      .delete(dailyTasks)
+      .where(and(inArray(dailyTasks.id, idle), isNull(dailyTasks.sessionId)));
+  }
   await getTodayPlan(userId, goalId, { force: true });
 }
 

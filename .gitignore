@@ -44,3 +44,6 @@ next-env.d.ts
 # 端到端测试
 /test-results/
 /playwright-report/
+
+# 评测结果
+/evals/results/

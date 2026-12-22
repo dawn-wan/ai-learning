@@ -122,7 +122,9 @@ export async function syncMistake(
     .where(and(eq(mistakes.goalId, a.goalId), eq(mistakes.questionId, a.questionId)));
   if (a.voided || !isWrong(a)) {
     // 只有这次作答产生的错题才移除：改分、作废，或申诉成功
-    if (existing?.attemptId !== a.id) return { mistakeId: null, kpIds: [] };
+    if (existing?.attemptId !== a.id || (existing.manual && !a.voided)) {
+      return { mistakeId: null, kpIds: [] };
+    }
     await tx.delete(mistakes).where(eq(mistakes.id, existing.id));
     return { mistakeId: null, kpIds: [existing.kpId] };
   }
@@ -143,6 +145,7 @@ export async function syncMistake(
     causeSource: known?.source ?? null,
     analysis: known?.analysis ?? "",
     wrongAt: a.submittedAt,
+    manual: false,
     // 同一道题又做错，从头强化
     ...trainColumns([]),
   };

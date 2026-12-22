@@ -288,9 +288,11 @@ export async function getSession(userId: string, id: string) {
                       cause: mistake.cause,
                       causeSource: mistake.causeSource,
                       analysis: mistake.analysis,
-                      jobId: mistake.cause
-                        ? null
-                        : await findActiveJob(userId, diagnoseJobKey(mistake.id)),
+                      manual: mistake.manual,
+                      jobId:
+                        mistake.cause || mistake.manual
+                          ? null
+                          : await findActiveJob(userId, diagnoseJobKey(mistake.id)),
                     }
                   : null,
                 solution: {

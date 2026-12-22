@@ -29,7 +29,7 @@
     "@cortex-js/compute-engine": "^0.173.0",
     "ai": "^7.1.17",
     "drizzle-orm": "^0.45.4",
-    "katex": "^0.19.1",
+    "katex": "0.16.47",
     "lucide-react": "^1.95.0",
     "mermaid": "^13.0.0",
     "next": "16.5.3",

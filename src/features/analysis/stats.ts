@@ -65,7 +65,12 @@ export async function loadStats(userId: string, goalId: string, days: Range, now
         ),
       ),
     db
-      .select({ cause: mistakes.cause, wrongAt: mistakes.wrongAt, status: mistakes.status })
+      .select({
+        cause: mistakes.cause,
+        manual: mistakes.manual,
+        wrongAt: mistakes.wrongAt,
+        status: mistakes.status,
+      })
       .from(mistakes)
       .where(eq(mistakes.goalId, goalId)),
     loadSyllabus(goal.syllabusId),
@@ -84,7 +89,9 @@ export async function loadStats(userId: string, goalId: string, days: Range, now
   }
 
   const recent = wrong.filter((m) => m.wrongAt >= at(start) && m.wrongAt < at(addDays(today, 1)));
-  const count = (cause: Cause | null) => recent.filter((m) => m.cause === cause).length;
+  // 自己加入的题不是做错的，用户没填错因时不算进错因分布
+  const count = (cause: Cause | null) =>
+    recent.filter((m) => m.cause === cause && (cause || !m.manual)).length;
   const priority = pointPriorities(points, edges, mastery);
   const statusOf = (id: string): KpStatus => mastery.get(id)?.status ?? "unknown";
   return {

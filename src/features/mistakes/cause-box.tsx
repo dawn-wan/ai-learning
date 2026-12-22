@@ -26,6 +26,7 @@ export function CauseBox({
     cause: Cause | null;
     causeSource: CauseSource | null;
     analysis: string;
+    manual: boolean;
     jobId: string | null;
   };
   onChange: () => void;
@@ -91,12 +92,16 @@ export function CauseBox({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">错因</span>
-            {m.cause ? <Badge tone="warn">{CAUSES[m.cause]}</Badge> : <span>还没有分析出来</span>}
+            {m.cause ? (
+              <Badge tone="warn">{CAUSES[m.cause]}</Badge>
+            ) : (
+              <span>{m.manual ? "你自己加入的题" : "还没有分析出来"}</span>
+            )}
             {m.causeSource && <span className="text-muted">{SOURCE[m.causeSource]}</span>}
             <Button variant="ghost" className="ml-auto" onClick={() => setEditing(true)}>
               修改错因
             </Button>
-            {!m.cause && (
+            {!m.cause && !m.manual && (
               <Button
                 variant="secondary"
                 disabled={busy}

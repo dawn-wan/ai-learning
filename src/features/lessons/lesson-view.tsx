@@ -8,6 +8,7 @@ import { MathMarkdown } from "@/components/math-markdown";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { Badge, Button, ButtonLink, cn, Loading, Notice } from "@/components/ui";
 import { useAction } from "@/components/use-action";
+import { TutorButton } from "@/features/tutor/tutor-panel";
 import { call, errorText } from "@/lib/client";
 import { BLOCK_TYPES, REWRITE_MODES, type BlockContent, type BlockType } from "./blocks";
 
@@ -157,6 +158,15 @@ function BlockView({ lessonId, block }: { lessonId: string; block: ViewBlock }) 
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-1 text-xs">
+          <TutorButton
+            className="min-h-0! gap-1! rounded-md! px-2! py-1.5! text-xs! font-normal! text-muted hover:text-fg"
+            target={{
+              context: { lessonId },
+              focus: { blockId: block.id, label: block.title || block.content.slice(0, 30) },
+            }}
+          >
+            问老师
+          </TutorButton>
           {Object.entries(REWRITE_MODES).map(([mode, label]) => (
             <button
               key={mode}

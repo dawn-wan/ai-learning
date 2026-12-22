@@ -68,6 +68,8 @@ export const mistakes = pgTable(
     events: jsonb("events").$type<TrainEvent[]>().notNull().default([]),
     stage: text("stage").$type<Stage>().notNull().default("similar"),
     status: text("status").$type<"open" | "training" | "mastered">().notNull().default("open"),
+    /** 用户自己加入的题，不是做错产生的 */
+    manual: boolean("manual").notNull().default(false),
     wrongAt: timestamp("wrong_at", { withTimezone: true }).notNull(),
   },
   (t) => [

@@ -9,6 +9,7 @@ import { useAction } from "@/components/use-action";
 import { PLACEMENT } from "@/core/placement";
 import { Stem } from "@/features/questions/question-body";
 import { QUESTION_TYPES } from "@/features/questions/types";
+import { TutorButton } from "@/features/tutor/tutor-panel";
 import { call } from "@/lib/client";
 import { AnswerInput, isAnswered } from "./answer-input";
 import { QuestionResult, scoreTone } from "./question-result";
@@ -179,6 +180,10 @@ function QuestionPanel({
 }) {
   const draftKey = `draft:${sessionId}:${q.id}`;
   const [answer, setAnswer] = useState<StudentAnswer | null>(null);
+  const latest = useRef(answer);
+  useEffect(() => {
+    latest.current = answer;
+  }, [answer]);
   const started = useRef(0);
   const { run, busy, error } = useAction();
 
@@ -221,7 +226,7 @@ function QuestionPanel({
       </div>
       <Stem className="mb-5">{q.stem}</Stem>
       {q.result ? (
-        <QuestionResult question={q} onChange={onChange} />
+        <QuestionResult sessionId={sessionId} question={q} onChange={onChange} />
       ) : (
         <form
           onSubmit={(e) => {
@@ -260,6 +265,15 @@ function QuestionPanel({
               >
                 {q.hintLevel ? "再给一条提示" : "给点提示"}
               </Button>
+            )}
+            {!placement && (
+              <TutorButton
+                target={{
+                  context: { sessionId, questionId: q.id },
+                  draft: () => latest.current,
+                  onHint: onChange,
+                }}
+              />
             )}
             <Button
               variant="ghost"

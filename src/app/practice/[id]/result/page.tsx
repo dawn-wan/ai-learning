@@ -75,7 +75,7 @@ export default async function ResultPage({ params }: PageProps<"/practice/[id]/r
               <p className="mb-2 text-sm text-muted">第 {i + 1} 题</p>
               <Stem className="mb-4">{q.stem}</Stem>
               {q.result ? (
-                <ResultItem question={q} />
+                <ResultItem sessionId={id} question={q} />
               ) : (
                 <p className="text-sm text-muted">没有作答</p>
               )}

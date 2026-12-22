@@ -38,7 +38,21 @@ export default async function MistakesPage({ searchParams }: PageProps<"/mistake
   );
   return (
     <>
-      <PageHeader title="错题本" />
+      <PageHeader
+        title="错题本"
+        actions={
+          rows.length > 0 && (
+            <ButtonLink
+              variant="secondary"
+              href={`/print/mistakes?${new URLSearchParams(
+                Object.entries(filter).filter((e): e is [string, string] => !!e[1]),
+              )}`}
+            >
+              导出
+            </ButtonLink>
+          )
+        }
+      />
       <MistakeFilters
         goals={goals.map((g) => ({ id: g.id, name: g.title }))}
         points={points}
@@ -53,48 +67,53 @@ export default async function MistakesPage({ searchParams }: PageProps<"/mistake
         </EmptyState>
       )}
       <ul className="flex flex-col gap-4">
-        {rows.map(({ mistake: m, question: q, answer, kpName, goalTitle, jobId, lesson }) => (
-          <li key={m.id}>
-            <Card>
-              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-                <Badge tone={m.status === "mastered" ? "good" : "accent"}>
-                  {m.status === "open" ? "待强化" : STAGES[m.stage]}
-                </Badge>
-                <Badge>{QUESTION_TYPES[q.type]}</Badge>
-                <span className="text-muted">
-                  {kpName} · {goalTitle}
-                </span>
-              </div>
-              <Stem className="mb-3">{q.stem}</Stem>
-              <div className="mb-3 text-sm">
-                <p className="font-medium">你的作答</p>
-                <MathMarkdown>{studentAnswerText(answer, q)}</MathMarkdown>
-              </div>
-              <MistakeCause
-                key={`${m.cause}-${m.causeSource}-${jobId}`}
-                mistake={{
-                  id: m.id,
-                  cause: m.cause,
-                  causeSource: m.causeSource,
-                  analysis: m.analysis,
-                  jobId,
-                }}
-              />
-              <details className="mt-3">
-                <summary className="cursor-pointer text-sm text-muted">答案和解析</summary>
-                <div className="mt-3">
-                  <Solution {...q} chosen={answer.kind === "choice" ? answer.keys : []} />
+        {rows.map(
+          ({ mistake: m, question: q, answer, sessionId, kpName, goalTitle, jobId, lesson }) => (
+            <li key={m.id}>
+              <Card>
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                  <Badge tone={m.status === "mastered" ? "good" : "accent"}>
+                    {m.status === "open" ? "待强化" : STAGES[m.stage]}
+                  </Badge>
+                  <Badge>{QUESTION_TYPES[q.type]}</Badge>
+                  <span className="text-muted">
+                    {kpName} · {goalTitle}
+                  </span>
                 </div>
-              </details>
-              <MistakeActions
-                id={m.id}
-                stage={m.stage}
-                left={remainingToday(m.events, today)}
-                lessonId={lesson?.id ?? null}
-              />
-            </Card>
-          </li>
-        ))}
+                <Stem className="mb-3">{q.stem}</Stem>
+                <div className="mb-3 text-sm">
+                  <p className="font-medium">你的作答</p>
+                  <MathMarkdown>{studentAnswerText(answer, q)}</MathMarkdown>
+                </div>
+                <MistakeCause
+                  key={`${m.cause}-${m.causeSource}-${jobId}`}
+                  mistake={{
+                    id: m.id,
+                    cause: m.cause,
+                    causeSource: m.causeSource,
+                    analysis: m.analysis,
+                    manual: m.manual,
+                    jobId,
+                  }}
+                />
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-sm text-muted">答案和解析</summary>
+                  <div className="mt-3">
+                    <Solution {...q} chosen={answer.kind === "choice" ? answer.keys : []} />
+                  </div>
+                </details>
+                <MistakeActions
+                  id={m.id}
+                  sessionId={sessionId}
+                  questionId={q.id}
+                  stage={m.stage}
+                  left={remainingToday(m.events, today)}
+                  lessonId={lesson?.id ?? null}
+                />
+              </Card>
+            </li>
+          ),
+        )}
       </ul>
     </>
   );

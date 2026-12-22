@@ -35,6 +35,9 @@ export default async function ReportPage({ params }: PageProps<"/exams/[id]/repo
           <ButtonLink variant="secondary" href={`/exams?goal=${report.goalId}`}>
             返回模考
           </ButtonLink>
+          <ButtonLink variant="secondary" href={`/print/exams/${id}`}>
+            导出试卷
+          </ButtonLink>
           {!report.abandoned && !report.pending && (
             <ButtonLink href={`/practice/${id}/result`}>逐题看解析</ButtonLink>
           )}

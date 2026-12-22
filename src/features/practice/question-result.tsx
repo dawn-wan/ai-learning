@@ -8,6 +8,7 @@ import { useAction } from "@/components/use-action";
 import { Solution } from "@/features/questions/question-body";
 import { isSubjective } from "@/features/questions/types";
 import { call } from "@/lib/client";
+import { TutorButton } from "@/features/tutor/tutor-panel";
 import { CauseBox } from "@/features/mistakes/cause-box";
 import type { PracticeQuestion } from "./service";
 import { LOW_CONFIDENCE, type StudentAnswer } from "./types";
@@ -33,9 +34,11 @@ function answerLabel(a: StudentAnswer): string {
 
 /** 一道题提交后的结果：得分、逐项批改、解析，以及申诉和举报。 */
 export function QuestionResult({
+  sessionId,
   question: q,
   onChange,
 }: {
+  sessionId: string;
   question: PracticeQuestion;
   /** 批改、改分或举报后重新加载 */
   onChange: () => void;
@@ -148,7 +151,9 @@ export function QuestionResult({
         chosen={r.answer.kind === "choice" ? r.answer.keys : []}
       />
       {!r.voided && !jobId && (
-        <Feedback question={q} onChange={onChange} regrade={regrade} busy={busy} />
+        <Feedback question={q} onChange={onChange} regrade={regrade} busy={busy}>
+          <TutorButton target={{ context: { sessionId, questionId: q.id } }} />
+        </Feedback>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
     </div>
@@ -160,11 +165,13 @@ function Feedback({
   onChange,
   regrade,
   busy,
+  children,
 }: {
   question: PracticeQuestion;
   onChange: () => void;
   regrade: (appeal: string) => Promise<boolean>;
   busy: boolean;
+  children: React.ReactNode;
 }) {
   const r = q.result!;
   const [open, setOpen] = useState<"" | "appeal" | "score" | "report">("");
@@ -207,6 +214,7 @@ function Feedback({
         </Notice>
       )}
       <div className="flex flex-wrap gap-1">
+        {children}
         {canAppeal && (
           <Button variant="ghost" onClick={() => setOpen(open === "appeal" ? "" : "appeal")}>
             申诉重批

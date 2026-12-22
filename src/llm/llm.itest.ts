@@ -21,10 +21,16 @@ import {
 import { createTestUser } from "@/test-utils";
 import { clearMocks, setMock } from "./adapters/mock";
 import { getBudgetStatus } from "./budget";
-import { gatewayConfig, runTask } from "./gateway";
-import { defineTask } from "./task";
+import { gatewayConfig, runTask, streamChat } from "./gateway";
+import { defineChat, defineTask } from "./task";
 
-type Reply = { status: number; content?: string; hang?: boolean };
+type Reply = {
+  status: number;
+  content?: string;
+  hang?: boolean;
+  /** 流式返回的片段；最后一个是 null 表示中途断开 */
+  chunks?: (string | null)[];
+};
 type Seen = {
   model: string;
   auth: string;
@@ -68,6 +74,21 @@ beforeAll(async () => {
       });
       const reply = replies.shift() ?? ok;
       if (reply.hang) return;
+      if (reply.chunks) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const event = (delta: object, rest: object = {}) =>
+          res.write(
+            `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: null }], ...rest })}\n\n`,
+          );
+        for (const c of reply.chunks) {
+          if (c === null) return setTimeout(() => res.destroy(), 30);
+          event({ content: c });
+        }
+        event({}, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+        event({}, { choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } });
+        res.end("data: [DONE]\n\n");
+        return;
+      }
       res.writeHead(reply.status, { "content-type": "application/json" });
       res.end(
         JSON.stringify(
@@ -254,6 +275,63 @@ describe("网关", () => {
     replies = [{ status: 401 }, ok];
     expect(await runTask(userId, sum, { a: 1, b: 2 })).toEqual({ total: 3 });
     expect(seen.map((s) => s.model)).toEqual(["main", "backup"]);
+  });
+});
+
+describe("流式对话", () => {
+  const chat = defineChat({
+    name: "test_chat",
+    task: "tutor_chat",
+    version: 2,
+    instructions: (i: { topic: string }) => `讲${i.topic}`,
+    mock: () => "演示",
+  });
+  const say = [{ role: "user" as const, content: "你好" }];
+
+  it("逐段返回，结束后记录用量", async () => {
+    const { userId } = await setupUser();
+    replies = [{ status: 429 }, { status: 200, chunks: ["你", "好"] }];
+    const parts: string[] = [];
+    for await (const p of await streamChat(userId, chat, { topic: "数列" }, say)) parts.push(p);
+    expect(parts).toEqual(["你", "好"]);
+    expect(JSON.stringify(seen[1].messages[0])).toContain("讲数列");
+    const calls = await callsOf(userId);
+    expect(calls.map((c) => c.status)).toEqual(["error", "ok"]);
+    expect(calls[1]).toMatchObject({ promptVersion: 2, tokensIn: 7, tokensOut: 3 });
+  });
+
+  it("开始回答前失败换备用模型；都失败时直接抛错", async () => {
+    const { userId, ids } = await setupUser(["main", "backup"]);
+    await setRoute(userId, {
+      scope: "default",
+      scopeKey: "",
+      modelId: ids[0],
+      fallbackModelId: ids[1],
+    });
+    replies = [{ status: 401 }, { status: 200, chunks: ["好"] }];
+    const it = await streamChat(userId, chat, { topic: "x" }, say);
+    expect((await it.next()).value).toBe("好");
+    await it.return();
+    expect(seen.map((s) => s.model)).toEqual(["main", "backup"]);
+    replies = [{ status: 401 }, { status: 401 }];
+    await expect(streamChat(userId, chat, { topic: "x" }, say)).rejects.toThrow("Key 无效");
+  });
+
+  it("中途断开时抛错并记录；提前停止时估算用量", async () => {
+    const { userId } = await setupUser();
+    replies = [
+      { status: 200, chunks: ["一半", null] },
+      { status: 200, chunks: ["第一段", "第二段"] },
+    ];
+    const broken = await streamChat(userId, chat, { topic: "x" }, say);
+    expect((await broken.next()).value).toBe("一半");
+    await expect(broken.next()).rejects.toThrow();
+    const stopped = await streamChat(userId, chat, { topic: "x" }, say);
+    await stopped.next();
+    await stopped.return();
+    const calls = await callsOf(userId);
+    expect(calls.map((c) => c.status)).toEqual(["error", "ok"]);
+    expect(calls[1].tokensOut).toBeGreaterThan(0);
   });
 });
 

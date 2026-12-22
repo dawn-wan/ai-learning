@@ -19,7 +19,7 @@ export function Nav() {
   return (
     <nav
       aria-label="主导航"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface md:sticky md:inset-auto md:top-0 md:h-dvh md:w-48 md:shrink-0 md:border-t-0 md:border-r"
+      className="print:hidden fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface md:sticky md:inset-auto md:top-0 md:h-dvh md:w-48 md:shrink-0 md:border-t-0 md:border-r"
     >
       <p className="hidden px-5 pt-6 pb-4 font-semibold md:block">AI 学习平台</p>
       <ul className="flex md:flex-col md:gap-1 md:px-3">

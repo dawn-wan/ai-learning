@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { getDb } from "@/db";
 import { llmCalls } from "@/db/schema";
-import { embedWithSdk, generateWithSdk } from "./adapters/ai-sdk";
-import { generateWithMock } from "./adapters/mock";
-import type { GenerateRequest, Message, ResolvedModel } from "./adapters/types";
+import { embedWithSdk, generateWithSdk, streamWithSdk } from "./adapters/ai-sdk";
+import { generateWithMock, streamWithMock } from "./adapters/mock";
+import type { GenerateRequest, Message, ResolvedModel, Usage } from "./adapters/types";
 import { assertBudget } from "./budget";
 import { LlmError, toLlmError } from "./errors";
 import { parseModelJson } from "./json";
 import { resolveModels } from "./routing";
-import { DATA_RULE, type TaskDef } from "./task";
+import { DATA_RULE, type ChatDef, type TaskDef } from "./task";
 
 const MAX_RETRIES = 3;
 const MAX_REPAIRS = 2;
@@ -86,16 +86,21 @@ function loosen(req: GenerateRequest, current: Limits): Limits | null {
 }
 
 /** 单个模型的一次请求：可重试的错误按指数退避重试。 */
-async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
+async function withRetry<T>(
+  req: GenerateRequest,
+  entry: LogEntry,
+  send: (req: GenerateRequest) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<{ result: T; started: number }> {
   let found = limits.get(req.model.id) ?? {};
   req = applyLimits(req, found);
   for (let attempt = 0; ; attempt++) {
     const started = Date.now();
     try {
-      const result = await generate(req);
+      const result = await send(req);
       // 放宽后确实成功了才记住，避免因为别的原因报错而一直降级
       limits.set(req.model.id, found);
-      return { ...result, started };
+      return { result, started };
     } catch (e) {
       const err = toLlmError(e);
       await log(entry, req.model, started, {
@@ -104,6 +109,7 @@ async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
         status: "error",
         error: `${err.message}：${err.detail ?? ""}`,
       });
+      if (signal?.aborted) throw err;
       const looser = err.kind === "bad_request" ? loosen(req, found) : null;
       if (looser) {
         found = looser;
@@ -135,7 +141,7 @@ async function runOnModel<I, O>(
   const messages: Message[] = [{ role: "user", content: def.prompt(input) }];
   let problem = "";
   for (let repair = 0; repair <= MAX_REPAIRS; repair++) {
-    const r = await generateWithRetry(
+    const { result: r, started } = await withRetry(
       {
         model,
         instructions: buildInstructions(def),
@@ -147,18 +153,19 @@ async function runOnModel<I, O>(
         origin: { def, input },
       },
       entry,
+      generate,
     );
     try {
       const parsed = def.schema.safeParse(parseModelJson(r.text));
       if (parsed.success) {
-        await log(entry, model, r.started, { ...r, status: "ok" });
+        await log(entry, model, started, { ...r, status: "ok" });
         return parsed.data;
       }
       problem = z.prettifyError(parsed.error);
     } catch (e) {
       problem = e instanceof Error ? e.message : String(e);
     }
-    await log(entry, model, r.started, { ...r, status: "invalid_output", error: problem });
+    await log(entry, model, started, { ...r, status: "invalid_output", error: problem });
     messages.push(
       { role: "assistant", content: r.text || "（空）" },
       {
@@ -187,6 +194,93 @@ export async function runTask<I, O>(userId: string, def: TaskDef<I, O>, input: I
     }
   }
   throw last!;
+}
+
+/**
+ * 流式对话。等到第一段文字才返回，在这之前出错会重试或换备用模型，并直接抛错；
+ * 开始输出后再出错，由返回的迭代器抛出。提前停止时用量按字数估算。
+ */
+export async function streamChat<I>(
+  userId: string,
+  def: ChatDef<I>,
+  input: I,
+  messages: Message[],
+  signal?: AbortSignal,
+): Promise<AsyncGenerator<string, void>> {
+  await assertBudget(userId);
+  const { models, params } = await resolveModels(userId, def.task);
+  const entry = { userId, task: def.task, promptName: def.name, promptVersion: def.version };
+  const instructions = `${def.instructions(input)}\n\n${DATA_RULE}`;
+  let last: LlmError | undefined;
+  for (const model of models) {
+    try {
+      const { result, started } = await withRetry(
+        {
+          model,
+          instructions,
+          messages,
+          temperature: params.temperature ?? def.temperature,
+          maxOutputTokens: params.maxOutputTokens ?? def.maxOutputTokens,
+          timeoutMs: def.timeoutMs ?? DEFAULT_TIMEOUT,
+          origin: { def, input },
+        },
+        entry,
+        async (req) => {
+          const it =
+            req.model.protocol === "mock"
+              ? streamWithMock(req, signal)
+              : streamWithSdk(req, signal);
+          const first = await it.next();
+          if (first.done) throw new LlmError("provider", "模型没有返回内容，请重试");
+          return { it, first: first.value };
+        },
+        signal,
+      );
+      const promptLength = instructions.length + messages.reduce((n, m) => n + m.content.length, 0);
+      return relay(result.it, result.first, async (text, usage, error) =>
+        log(entry, model, started, {
+          ...(usage ?? {
+            tokensIn: Math.ceil(promptLength / 2),
+            tokensOut: Math.ceil(text.length / 2),
+          }),
+          status: error ? "error" : "ok",
+          error: error ? `${error.message}：${error.detail ?? ""}` : undefined,
+        }),
+      );
+    } catch (e) {
+      last = toLlmError(e);
+      if (signal?.aborted) break;
+    }
+  }
+  throw last!;
+}
+
+async function* relay(
+  it: AsyncGenerator<string, Usage>,
+  first: string,
+  done: (text: string, usage?: Usage, error?: LlmError) => Promise<void>,
+): AsyncGenerator<string, void> {
+  let text = first;
+  let usage: Usage | undefined;
+  let error: LlmError | undefined;
+  try {
+    yield first;
+    for (;;) {
+      const r = await it.next();
+      if (r.done) {
+        usage = r.value;
+        return;
+      }
+      text += r.value;
+      yield r.value;
+    }
+  } catch (e) {
+    error = toLlmError(e);
+    throw error;
+  } finally {
+    await it.return({ tokensIn: 0, tokensOut: 0 });
+    await done(text, usage, error);
+  }
 }
 
 /** 计算向量。没有配置向量模型时返回 null，由调用方退回文本相似度。 */

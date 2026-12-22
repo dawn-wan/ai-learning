@@ -7,3 +7,4 @@ export * from "./exams";
 export * from "./practice";
 export * from "./progress";
 export * from "./plan";
+export * from "./tutor";

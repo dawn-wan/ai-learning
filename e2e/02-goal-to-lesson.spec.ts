@@ -43,7 +43,7 @@ test("从一句话目标到学完第一课", async ({ page }) => {
   await page.getByRole("link", { name: "返回目标" }).click();
   await page.getByRole("link", { name: "开始学习" }).click();
   await expect(page.getByRole("heading", { name: "移项变号" })).toBeVisible();
-  await expect(page.locator("[data-block=diagram] svg")).toBeVisible();
+  await expect(page.locator("[data-block=diagram] svg.mermaid")).toBeVisible();
   const example = page.locator("[data-block=example]");
   await expect(example.getByText("移项：")).toBeHidden();
   await example.getByRole("button", { name: "先自己想想" }).click();

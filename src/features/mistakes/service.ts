@@ -35,6 +35,7 @@ export async function listMistakes(userId: string, f: z.infer<typeof mistakeFilt
       mistake: mistakes,
       question: questions,
       answer: attempts.answer,
+      sessionId: attempts.sessionId,
       kpName: knowledgePoints.name,
       goalTitle: goals.title,
     })

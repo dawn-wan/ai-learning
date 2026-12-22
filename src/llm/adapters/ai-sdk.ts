@@ -1,8 +1,8 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { embedMany, generateText, NoObjectGeneratedError, Output } from "ai";
-import type { GenerateRequest, GenerateResult, ResolvedModel } from "./types";
+import { embedMany, generateText, NoObjectGeneratedError, Output, streamText } from "ai";
+import type { GenerateRequest, GenerateResult, ResolvedModel, TextStream } from "./types";
 
 // 只支持 json_object 的模型会触发「不支持结构约束」的提示，网关已自行校验，不需要它
 (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
@@ -20,6 +20,8 @@ function languageModel(m: ResolvedModel) {
         name: "custom",
         apiKey,
         baseURL: m.baseUrl,
+        // 流式返回时也要带上用量，否则没法统计费用
+        includeUsage: true,
         supportsStructuredOutputs: m.capabilities.jsonMode === "schema",
       })(m.modelId);
   }
@@ -57,6 +59,34 @@ export async function generateWithSdk(req: GenerateRequest): Promise<GenerateRes
     }
     throw e;
   }
+}
+
+export async function* streamWithSdk(req: GenerateRequest, signal?: AbortSignal): TextStream {
+  const r = streamText({
+    model: languageModel(req.model),
+    instructions: req.instructions,
+    messages: req.messages,
+    temperature: req.temperature,
+    maxOutputTokens: req.maxOutputTokens,
+    maxRetries: 0,
+    timeout: req.timeoutMs,
+    abortSignal: signal,
+    // 错误在下面作为流的一部分处理，不需要 SDK 再打印一遍
+    onError: () => {},
+  });
+  let usage = { tokensIn: 0, tokensOut: 0 };
+  for await (const part of r.stream) {
+    if (part.type === "text-delta" && part.text) yield part.text;
+    else if (part.type === "error") throw part.error;
+    else if (part.type === "abort") throw new DOMException("请求已中断", "AbortError");
+    else if (part.type === "finish") {
+      usage = {
+        tokensIn: part.totalUsage.inputTokens ?? 0,
+        tokensOut: part.totalUsage.outputTokens ?? 0,
+      };
+    }
+  }
+  return usage;
 }
 
 export async function embedWithSdk(m: ResolvedModel, values: string[], timeoutMs: number) {

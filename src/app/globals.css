@@ -41,6 +41,28 @@
   }
 }
 
+/* 打印和存 PDF 一律用浅色，省墨也看得清 */
+@media print {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --sunken: #f0f0f0;
+    --line: #c8c8c8;
+    --fg: #000000;
+    --muted: #444444;
+    --accent: #000000;
+  }
+  .prose-ai .katex-display {
+    overflow: visible;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 16mm 15mm;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -66,6 +88,13 @@
 body {
   background: var(--bg);
   color: var(--fg);
+}
+
+/* 屏幕够宽时，侧边面板打开后正文让出位置 */
+@media screen and (min-width: 64rem) {
+  body:has([data-side-panel]) {
+    padding-right: 26rem;
+  }
 }
 
 button:not(:disabled),

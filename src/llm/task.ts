@@ -44,6 +44,23 @@ export function defineTask<I, O>(def: TaskDef<I, O>): TaskDef<I, O> {
   return def;
 }
 
+/** 对话任务：流式输出文字，不做结构校验。同样要在改提示词后把 version 加 1。 */
+export type ChatDef<I> = {
+  name: string;
+  task: TaskName;
+  version: number;
+  /** 规则和背景资料，资料放进数据区 */
+  instructions: (input: I) => string;
+  temperature?: number;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+  mock: (input: I) => string;
+};
+
+export function defineChat<I>(def: ChatDef<I>): ChatDef<I> {
+  return def;
+}
+
 /**
  * 用户输入、导入资料和作答都放进数据区。标签名带说明，内容里伪造的结束标签会被破坏，
  * 避免其中的文字被当成指令。

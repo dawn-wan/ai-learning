@@ -1,4 +1,4 @@
-import type { GenerateRequest, GenerateResult } from "./types";
+import type { GenerateRequest, GenerateResult, TextStream } from "./types";
 
 type Handler = (input: unknown, req: GenerateRequest) => unknown;
 const overrides = new Map<string, Handler>();
@@ -28,4 +28,15 @@ export async function generateWithMock(req: GenerateRequest): Promise<GenerateRe
     tokensIn: Math.ceil(promptLength / 2),
     tokensOut: Math.ceil(text.length / 2),
   };
+}
+
+/** 把固定回答拆成小段，模拟逐字输出。 */
+export async function* streamWithMock(req: GenerateRequest, signal?: AbortSignal): TextStream {
+  const { text, ...usage } = await generateWithMock(req);
+  for (const part of text.match(/[\s\S]{1,12}/g) ?? []) {
+    signal?.throwIfAborted();
+    yield part;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  return usage;
 }

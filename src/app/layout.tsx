@@ -3,6 +3,7 @@ import "katex/dist/katex.min.css";
 import "./globals.css";
 import { Nav } from "@/components/nav";
 import { Notice } from "@/components/ui";
+import { TutorProvider } from "@/features/tutor/tutor-panel";
 import { getLlmState } from "@/features/llm-settings/service";
 import { getCurrentUserId } from "@/lib/current-user";
 import Link from "next/link";
@@ -21,9 +22,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="zh-CN" className="antialiased">
       <body className="min-h-dvh md:flex">
         <Nav />
-        <main className="mx-auto w-full max-w-4xl min-w-0 flex-1 px-4 pt-6 pb-24 md:px-8 md:py-10">
+        <main className="mx-auto w-full max-w-4xl min-w-0 flex-1 px-4 pt-6 pb-24 md:px-8 md:py-10 print:max-w-none print:p-0">
           {demo && (
-            <div className="mb-6">
+            <div className="mb-6 print:hidden">
               <Notice tone="warn">
                 正在使用演示模型：内容是固定样例，不能用来真正学习。
                 <Link href="/settings/models" className="ml-1 underline">
@@ -32,7 +33,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               </Notice>
             </div>
           )}
-          {children}
+          <TutorProvider>{children}</TutorProvider>
         </main>
       </body>
     </html>

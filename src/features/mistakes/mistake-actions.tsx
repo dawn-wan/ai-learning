@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui";
 import { useAction } from "@/components/use-action";
 import type { Stage } from "@/core/strengthen";
 import { call } from "@/lib/client";
+import { TutorButton } from "@/features/tutor/tutor-panel";
 import { CauseBox } from "./cause-box";
 
 /** 错题本里的错因，改动后刷新列表。 */
@@ -19,8 +20,12 @@ export function MistakeActions({
   stage,
   left,
   lessonId,
+  sessionId,
+  questionId,
 }: {
   id: string;
+  sessionId: string;
+  questionId: string;
   stage: Stage;
   /** 今天还能练几道 */
   left: number;
@@ -60,6 +65,7 @@ export function MistakeActions({
           回看讲解
         </ButtonLink>
       )}
+      <TutorButton target={{ context: { sessionId, questionId } }} />
       {error && <span className="text-bad">{error}</span>}
     </div>
   );

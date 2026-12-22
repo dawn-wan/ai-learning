@@ -6,6 +6,8 @@ import { PlanButton, StartTask } from "./task-actions";
 import { TASK_TYPES, type TaskType } from "./types";
 
 const TONE: Record<TaskType, Tone> = {
+  exam: "accent",
+  stage: "accent",
   review: "warn",
   mistake: "bad",
   relearn: "bad",
@@ -53,6 +55,17 @@ export function GoalPlan({ plan }: { plan: TodayPlan }) {
               调整每日时长或目标
             </Link>
             。
+          </Notice>
+        </div>
+      )}
+      {plan.needBlueprint && (
+        <div className="mt-3">
+          <Notice>
+            现在是{plan.phase}，建议定期模考。先
+            <Link href={`/exams?goal=${plan.goalId}`} className="mx-1 underline">
+              准备考试蓝图
+            </Link>
+            ，核对后会自动排进每日任务。
           </Notice>
         </div>
       )}

@@ -41,7 +41,7 @@ export function knownCause(
   a: StudentAnswer,
 ): { cause: Cause; source: CauseSource; analysis: string } | null {
   if (a.kind === "giveup") {
-    return { cause: "time", source: "rule", analysis: "没有作答，直接看了答案。" };
+    return { cause: "time", source: "rule", analysis: "这道题没有作答。" };
   }
   if (a.kind !== "choice" || q.answer.kind !== "choice") return null;
   const { keys } = q.answer;
@@ -187,7 +187,10 @@ export function studentAnswerText(a: StudentAnswer, q: Pick<QuestionRow, "option
 }
 
 /** 用模型分析错因，并定位到具体的知识点（可以是前置知识点）。 */
-export async function diagnoseMistake({ userId, input }: JobContext<"mistake_diagnose">) {
+export async function diagnoseMistake({
+  userId,
+  input,
+}: Pick<JobContext<"mistake_diagnose">, "userId" | "input">) {
   const db = getDb();
   const [row] = await db
     .select({ mistake: mistakes, question: questions, attempt: attempts })

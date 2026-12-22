@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ExamDraft } from "@/features/exams/types";
 import type {
   AttemptStatus,
   GradingItem,
@@ -18,6 +19,7 @@ import type {
   StudentAnswer,
 } from "@/features/practice/types";
 import { baseColumns } from "../columns";
+import { examBlueprints } from "./exams";
 import { goals, lessons } from "./learning";
 import { questions } from "./questions";
 
@@ -38,6 +40,13 @@ export const practiceSessions = pgTable(
     hints: jsonb("hints").$type<Record<string, number>>().notNull().default({}),
     status: text("status").$type<"preparing" | "active" | "submitted">().notNull(),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /** 以下只用于模考。时长在组卷时从蓝图复制，之后改蓝图不影响这张卷子 */
+    blueprintId: uuid("blueprint_id").references(() => examBlueprints.id, { onDelete: "set null" }),
+    durationMin: integer("duration_min"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    /** 交卷前的作答，按题目 id 存放。交卷时转成 attempts */
+    drafts: jsonb("drafts").$type<Record<string, ExamDraft>>().notNull().default({}),
   },
   (t) => [
     index("practice_sessions_goal").on(t.goalId, t.createdAt),
@@ -111,3 +120,18 @@ export const questionReports = pgTable(
   },
   (t) => [index("question_reports_question").on(t.questionId, t.createdAt)],
 );
+
+/** 考试报告里的点评。其余数字都从作答记录实时算出，不保存。 */
+export const examReports = pgTable("exam_reports", {
+  ...baseColumns(),
+  sessionId: uuid("session_id")
+    .notNull()
+    .unique()
+    .references(() => practiceSessions.id, { onDelete: "cascade" }),
+  /** 写点评时的分数，和现在的分数不同说明之后改过分 */
+  score: doublePrecision("score").notNull(),
+  maxScore: doublePrecision("max_score").notNull(),
+  overview: text("overview").notNull(),
+  suggestions: jsonb("suggestions").$type<string[]>().notNull(),
+  source: text("source").$type<"model" | "stats">().notNull(),
+});

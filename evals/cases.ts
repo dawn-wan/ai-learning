@@ -7,6 +7,7 @@ import { checkDraft } from "@/features/questions/rules";
 import type { QuestionType } from "@/features/questions/types";
 import { runTask } from "@/llm/gateway";
 import { errorDiagnose } from "@/llm/tasks/diagnose";
+import { blueprintDraft } from "@/llm/tasks/exam";
 import { goalClarify } from "@/llm/tasks/goal";
 import type { gradeSubjective } from "@/llm/tasks/grade";
 import { answerEquivalence, questionGenerate, questionSolve } from "@/llm/tasks/question";
@@ -335,7 +336,36 @@ const clarify = GOALS.map(([text, type]): EvalCase => ({
   },
 }));
 
+// ── 考试蓝图：满分和时长要和真实考试一致，不能自己压缩 ──
+
+const BLUEPRINTS: { spec: string; totalScore: number | null; minutes: [number, number] }[] = [
+  {
+    spec: "目标：高考数学 120 分\n类型：考试\n科目：数学\n考试：高考（新课标 I 卷）\n目标分：120 / 150",
+    totalScore: 150,
+    minutes: [120, 120],
+  },
+  {
+    spec: "目标：学会用 Python 做数据分析\n类型：技能\n科目：Python\n当前水平：会基础语法",
+    totalScore: null,
+    minutes: [40, 60],
+  },
+];
+const blueprint = BLUEPRINTS.map(({ spec, totalScore, minutes }): EvalCase => ({
+  task: "blueprint_draft",
+  name: spec.split("\n")[0],
+  calls: 1,
+  async run(userId) {
+    const r = await runTask(userId, blueprintDraft, { spec, totalScore, modules: [] });
+    const ok =
+      r.totalScore === (totalScore ?? 100) &&
+      r.durationMin >= minutes[0] &&
+      r.durationMin <= minutes[1];
+    return expectThat(ok, `满分 ${r.totalScore}，时长 ${r.durationMin} 分钟`);
+  },
+}));
+
 export const CASES: EvalCase[] = [
+  ...blueprint,
   ...clarify,
   ...solve,
   ...generate,

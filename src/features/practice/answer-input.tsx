@@ -11,11 +11,14 @@ export function AnswerInput({
   value,
   onChange,
   disabled,
+  note = "草稿自动保存在本机",
 }: {
-  question: PracticeQuestion;
+  question: Pick<PracticeQuestion, "id" | "type" | "options" | "blankCount">;
   value: StudentAnswer | null;
   onChange: (v: StudentAnswer) => void;
   disabled: boolean;
+  /** 长作答下面的保存说明 */
+  note?: string;
 }) {
   if (q.type === "single" || q.type === "multiple") {
     const keys = value?.kind === "choice" ? value.keys : [];
@@ -98,7 +101,7 @@ export function AnswerInput({
   }
   const text = value?.kind === "text" ? value.text : "";
   return (
-    <Field label="你的解答" hint={`${text.length} 字，可以用 $x^2$ 写公式；草稿自动保存在本机`}>
+    <Field label="你的解答" hint={`${text.length} 字，可以用 $x^2$ 写公式；${note}`}>
       <Textarea
         className="min-h-48"
         value={text}

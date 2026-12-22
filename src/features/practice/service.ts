@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
@@ -20,7 +20,7 @@ import type { QuestionRow } from "@/features/questions/service";
 import { BLANK, isSubjective, QUESTION_TYPE_KEYS } from "@/features/questions/types";
 import { AppError, notFound } from "@/lib/errors";
 import type { JobContext } from "@/worker/types";
-import { applyGrade, gradeJobKey, gradeObjective, requestGrading } from "./grading";
+import { applyGrade, gradeJobKey, gradeObjective, requestGrading, withScore } from "./grading";
 import { pickFromBank, planSlots } from "./select";
 import { HINT_ANSWER, type SessionItem, type SessionMode, type StudentAnswer } from "./types";
 
@@ -67,6 +67,20 @@ export async function startPractice(userId: string, input: z.infer<typeof practi
     mode: "practice",
     title: `专项练习 · ${input.count} 题`,
     items,
+  });
+}
+
+const STAGE_QUESTIONS = 10;
+
+/** 阶段小测：从最近学过的知识点里各出一题。 */
+export async function startStageQuiz(userId: string, goalId: string, kpIds: string[]) {
+  const goal = await getGoal(userId, goalId);
+  await assertPoints(userId, goal.syllabusId, kpIds);
+  return createSession(userId, {
+    goalId,
+    mode: "stage",
+    title: "阶段小测",
+    items: await pickFromBank(userId, planSlots(kpIds, STAGE_QUESTIONS, { difficulty: 3 })),
   });
 }
 
@@ -154,6 +168,12 @@ export async function prepareSession({ userId, input, report }: JobContext<"sess
     .where(and(eq(practiceSessions.id, session.id), eq(practiceSessions.status, "preparing")));
 }
 
+/** 模考没交卷之前只能在考试页打开，否则会看到提示和答案。 */
+export async function openExamId(userId: string, id: string): Promise<string | null> {
+  const s = await getSessionRow(userId, id);
+  return s.mode === "exam" && s.status !== "submitted" ? s.id : null;
+}
+
 async function getSessionRow(userId: string, id: string) {
   const [row] = await getDb()
     .select()
@@ -167,7 +187,7 @@ export type PracticeSession = Awaited<ReturnType<typeof getSession>>;
 export type PracticeQuestion = PracticeSession["questions"][number];
 
 /** 提交前只给题面，答案、解析和选项错因都不能出现在这里。 */
-const publicQuestion = (q: QuestionRow) => ({
+export const publicQuestion = (q: QuestionRow) => ({
   id: q.id,
   type: q.type,
   stem: q.stem,
@@ -183,6 +203,9 @@ const publicQuestion = (q: QuestionRow) => ({
 export async function getSession(userId: string, id: string) {
   const db = getDb();
   const session = await getSessionRow(userId, id);
+  if (session.mode === "exam" && session.status !== "submitted") {
+    throw new AppError("还没有交卷，请回到考试页面", 409);
+  }
   const ids = session.items.flatMap((i) => i.questionId ?? []);
   const [rows, done] = ids.length
     ? await Promise.all([
@@ -226,7 +249,8 @@ export async function getSession(userId: string, id: string) {
     ids
       .flatMap((qid) => {
         const q = rows.find((r) => r.id === qid);
-        return q ? [q] : [];
+        const score = session.items.find((i) => i.questionId === qid)?.score;
+        return q ? [score ? withScore(q, score) : q] : [];
       })
       .map(async (q) => {
         const attempt = done.find((a) => a.questionId === q.id);
@@ -293,7 +317,7 @@ export async function getSession(userId: string, id: string) {
 }
 
 /** 失败的任务也要返回，页面上才能重试。 */
-async function latestSessionJob(userId: string, sessionId: string) {
+export async function latestSessionJob(userId: string, sessionId: string) {
   const { rows } = await getDb().execute<{ id: string }>(sql`
     select id from generation_jobs
     where user_id = ${userId} and dedupe_key = ${sessionJobKey(sessionId)}
@@ -301,7 +325,7 @@ async function latestSessionJob(userId: string, sessionId: string) {
   return rows[0]?.id ?? null;
 }
 
-const studentAnswer = z.discriminatedUnion("kind", [
+export const studentAnswer = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("choice"),
     keys: z.array(z.string().max(2)).min(1, "请选择答案").max(8),
@@ -318,7 +342,7 @@ export const answerInput = z.object({
   durationMs: z.number().int().min(0).max(86_400_000),
 });
 
-const KIND: Record<QuestionRow["type"], StudentAnswer["kind"]> = {
+export const ANSWER_KIND: Record<QuestionRow["type"], StudentAnswer["kind"]> = {
   single: "choice",
   multiple: "choice",
   judge: "judge",
@@ -329,6 +353,7 @@ const KIND: Record<QuestionRow["type"], StudentAnswer["kind"]> = {
 
 async function openQuestion(userId: string, sessionId: string, questionId: string) {
   const session = await getSessionRow(userId, sessionId);
+  if (session.mode === "exam") throw new AppError("模考中不能使用这个功能", 409);
   if (!session.items.some((i) => i.questionId === questionId)) throw notFound("题目");
   if (session.status !== "active") throw new AppError("这次练习已经结束", 409);
   const [question] = await getDb().select().from(questions).where(eq(questions.id, questionId));
@@ -344,7 +369,7 @@ export async function submitAnswer(
   const db = getDb();
   const { session, question } = await openQuestion(userId, sessionId, input.questionId);
   const { answer } = input;
-  if (answer.kind !== "giveup" && answer.kind !== KIND[question.type]) {
+  if (answer.kind !== "giveup" && answer.kind !== ANSWER_KIND[question.type]) {
     throw new AppError("作答格式和题型不符");
   }
   const byModel = isSubjective(question.type) && answer.kind === "text";
@@ -386,6 +411,7 @@ export async function nextHint(userId: string, sessionId: string, questionId: st
 
 export async function finishSession(userId: string, id: string) {
   const session = await getSessionRow(userId, id);
+  if (session.mode === "exam") throw new AppError("请在考试页面交卷", 409);
   // 摸底可以随时结束，不必等下一题
   if (session.status === "preparing" && session.mode !== "placement") {
     throw new AppError("题目还没有准备好");
@@ -399,8 +425,9 @@ export async function finishSession(userId: string, id: string) {
 export const listQuizzes = (lessonId: string) =>
   summarize(eq(practiceSessions.lessonId, lessonId), 10);
 
+/** 模考另有记录页，不在这里列出。 */
 export const listSessions = (goalId: string, limit = 20) =>
-  summarize(eq(practiceSessions.goalId, goalId), limit);
+  summarize(and(eq(practiceSessions.goalId, goalId), ne(practiceSessions.mode, "exam"))!, limit);
 
 async function summarize(where: SQL, limit: number) {
   const db = getDb();

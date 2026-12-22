@@ -18,6 +18,12 @@ export type JobInputs = {
   };
   /** 给练习里空缺的位置出题 */
   session_prepare: { sessionId: string };
+  /** AI 起草考试蓝图 */
+  blueprint_draft: { goalId: string };
+  /** 给卷子里空缺的位置出题 */
+  exam_prepare: { sessionId: string };
+  /** 批改整张卷子，分析错因，写点评 */
+  exam_grade: { sessionId: string };
   grade_attempt: { attemptId: string; appeal: string };
   report_summary: { goalId: string; days: Range };
   mistake_diagnose: { mistakeId: string };

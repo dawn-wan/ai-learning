@@ -1,4 +1,6 @@
 export const TASK_TYPES = {
+  exam: "模考",
+  stage: "阶段小测",
   review: "复习",
   mistake: "错题强化",
   relearn: "回看讲解",
@@ -12,4 +14,5 @@ export type TaskPayload = {
   cardIds?: string[];
   mistakeIds?: string[];
   kpIds?: string[];
+  blueprintId?: string;
 };

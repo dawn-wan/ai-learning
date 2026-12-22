@@ -11,6 +11,7 @@ export const TASKS = {
   grade_subjective: { label: "主观题批改", tier: "strong" },
   error_diagnose: { label: "错因分析", tier: "balanced" },
   tutor_chat: { label: "答疑", tier: "balanced" },
+  blueprint_draft: { label: "考试蓝图", tier: "strong" },
   report_summary: { label: "总结报告", tier: "fast" },
   vision_extract: { label: "图片识别", tier: "strong" },
   embed: { label: "向量", tier: null },

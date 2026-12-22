@@ -4,7 +4,7 @@ import { ButtonLink, Card, PageHeader } from "@/components/ui";
 import { PlacementSummary } from "@/features/placement/placement-summary";
 import { placementSummary } from "@/features/placement/service";
 import { ResultItem } from "@/features/practice/result-item";
-import { getSession } from "@/features/practice/service";
+import { getSession, openExamId } from "@/features/practice/service";
 import { Stem } from "@/features/questions/question-body";
 import { getCurrentUserId } from "@/lib/current-user";
 import { orNotFound } from "@/lib/page";
@@ -14,7 +14,9 @@ export const metadata: Metadata = { title: "练习结果" };
 export default async function ResultPage({ params }: PageProps<"/practice/[id]/result">) {
   const { id } = await params;
   const userId = await getCurrentUserId();
+  if (await orNotFound(openExamId(userId, id))) redirect(`/exams/${id}`);
   const session = await orNotFound(getSession(userId, id));
+  const exam = session.mode === "exam";
   if (session.status !== "submitted") redirect(`/practice/${id}`);
   const done = session.questions.filter((q) => q.result);
   const valid = done.filter((q) => !q.result!.voided);
@@ -33,14 +35,20 @@ export default async function ResultPage({ params }: PageProps<"/practice/[id]/r
   return (
     <>
       <PageHeader
-        title={placement ? "摸底结果" : "练习结果"}
+        title={placement ? "摸底结果" : exam ? "逐题解析" : "练习结果"}
         description={session.title}
         actions={
           <ButtonLink
             variant="secondary"
-            href={session.lessonId ? `/lessons/${session.lessonId}` : `/goals/${session.goalId}`}
+            href={
+              exam
+                ? `/exams/${id}/report`
+                : session.lessonId
+                  ? `/lessons/${session.lessonId}`
+                  : `/goals/${session.goalId}`
+            }
           >
-            {session.lessonId ? "返回课程" : "返回目标"}
+            {exam ? "返回报告" : session.lessonId ? "返回课程" : "返回目标"}
           </ButtonLink>
         }
       />

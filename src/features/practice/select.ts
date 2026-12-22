@@ -68,6 +68,10 @@ export async function pickFromBank<T extends SessionItem | Slot>(
         ne(questions.verifyStatus, "voided"),
         // 错题强化专用的变式题不混进普通练习
         sql`${questions.variantOf} is null`,
+        // 已经放进卷子、还没考完的题，不能提前在练习里做到
+        sql`not exists (select 1 from practice_sessions s
+          where s.mode = 'exam' and s.status <> 'submitted' and s.user_id = ${userId}
+          and s.items @> jsonb_build_array(jsonb_build_object('questionId', ${questions.id})))`,
       ),
     )
     .groupBy(questions.id, questionKps.kpId);

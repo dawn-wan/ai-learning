@@ -1,6 +1,6 @@
 "use client";
 
-import { BookX, CalendarCheck, ChartColumn, Settings, Target } from "lucide-react";
+import { BookX, CalendarCheck, ChartColumn, ClipboardList, Settings, Target } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "./ui";
@@ -9,6 +9,7 @@ const items = [
   { href: "/", label: "今日", icon: CalendarCheck, match: ["/lessons", "/practice"] },
   { href: "/goals", label: "目标", icon: Target, match: [] },
   { href: "/mistakes", label: "错题本", icon: BookX, match: [] },
+  { href: "/exams", label: "模考", icon: ClipboardList, match: [] },
   { href: "/analysis", label: "分析", icon: ChartColumn, match: [] },
   { href: "/settings/models", label: "设置", icon: Settings, match: ["/settings"] },
 ];

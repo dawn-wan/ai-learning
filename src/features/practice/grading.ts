@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { consensus } from "@/core/consensus";
+import { scaleRubric } from "@/core/exam";
 import { multipleChoiceRate, roundScore } from "@/core/objective";
 import { normalizeText } from "@/core/similarity";
 import { getDb } from "@/db";
@@ -187,6 +188,10 @@ export async function applyGrade(userId: string, attemptId: string, grade: Grade
   await afterGrade(userId, attemptId);
 }
 
+/** 模考按蓝图的分值批改，评分点等比换算。 */
+export const withScore = (q: QuestionRow, maxScore: number): QuestionRow =>
+  q.maxScore === maxScore ? q : { ...q, maxScore, rubric: scaleRubric(q.rubric, maxScore) };
+
 export async function loadAttempt(userId: string, id: string) {
   const [row] = await getDb()
     .select({ attempt: attempts, question: questions })
@@ -194,7 +199,7 @@ export async function loadAttempt(userId: string, id: string) {
     .innerJoin(questions, eq(attempts.questionId, questions.id))
     .where(and(eq(attempts.id, id), eq(attempts.userId, userId)));
   if (!row) throw notFound("作答记录");
-  return row;
+  return { ...row, question: withScore(row.question, row.attempt.maxScore) };
 }
 
 export const gradeJobKey = (attemptId: string) => `grade:${attemptId}`;

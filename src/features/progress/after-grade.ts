@@ -32,7 +32,8 @@ export async function afterGrade(userId: string, attemptId: string) {
     if (item?.cardId) await recordReview(tx, attempt, item.cardId, isWrong(attempt));
     await syncKpCards(tx, userId, attempt, affected);
     if (item?.mistakeId) await syncMistakeCard(tx, userId, attempt, item.mistakeId);
-    return mistakeId;
+    // 模考由批改任务统一分析错因，再写报告
+    return session.mode === "exam" ? null : mistakeId;
   });
   // 事务提交后再入队，否则 worker 可能先于提交读到旧数据
   if (diagnose) await requestDiagnosis(userId, diagnose);

@@ -1,4 +1,7 @@
 import { writeSummary } from "@/features/analysis/summary";
+import { draftBlueprint } from "@/features/exams/blueprints";
+import { prepareExam } from "@/features/exams/paper";
+import { gradeExam } from "@/features/exams/service";
 import { generateLesson, rewriteBlock } from "@/features/lessons/service";
 import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { generateQuestionsJob } from "@/features/questions/service";
@@ -24,6 +27,9 @@ export const handlers: JobHandlers = {
   block_rewrite: rewriteBlock,
   question_generate: generateQuestionsJob,
   session_prepare: prepareSession,
+  blueprint_draft: draftBlueprint,
+  exam_prepare: prepareExam,
+  exam_grade: gradeExam,
   grade_attempt: gradeAttemptJob,
   question_recheck: recheckQuestion,
   report_summary: writeSummary,

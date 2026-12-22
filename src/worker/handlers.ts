@@ -1,3 +1,5 @@
+import { generateLesson, rewriteBlock } from "@/features/lessons/service";
+import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { AppError } from "@/lib/errors";
 import type { JobHandlers } from "./types";
 
@@ -10,4 +12,8 @@ export const handlers: JobHandlers = {
     }
     return { steps: input.steps };
   },
+  syllabus_build: buildSyllabus,
+  syllabus_import: importOutline,
+  lesson_generate: generateLesson,
+  block_rewrite: rewriteBlock,
 };

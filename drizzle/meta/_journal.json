@@ -22,6 +22,13 @@
       "when": 1797942660425,
       "tag": "0002_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797942975423,
+      "tag": "0003_learning",
+      "breakpoints": true
     }
   ]
 }

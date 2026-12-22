@@ -1,7 +1,13 @@
+import type { RewriteMode } from "@/features/lessons/blocks";
+
 /** 所有后台任务的类型和入参。新增任务时在这里登记，并在 handlers.ts 里实现。 */
 export type JobInputs = {
   /** 演示任务：用来检查队列和进度是否正常 */
   demo: { steps: number; delayMs: number; failAt?: number };
+  syllabus_build: { goalId: string };
+  syllabus_import: { goalId: string; text: string };
+  lesson_generate: { lessonId: string };
+  block_rewrite: { lessonId: string; blockId: string; mode: RewriteMode };
 };
 
 export type JobType = keyof JobInputs;

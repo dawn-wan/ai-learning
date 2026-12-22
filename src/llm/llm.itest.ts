@@ -15,6 +15,7 @@ import {
   setBudgets,
   setRoute,
   testModel,
+  updateModel,
   updateProvider,
 } from "@/features/llm-settings/service";
 import { createTestUser } from "@/test-utils";
@@ -195,6 +196,20 @@ describe("网关", () => {
     replies = [{ status: 429 }, { status: 500 }, ok];
     expect(await runTask(userId, sum, { a: 1, b: 2 })).toEqual({ total: 3 });
     expect(seen).toHaveLength(3);
+  });
+
+  it("厂商不接受结构约束时，自动换成更宽松的输出方式", async () => {
+    const { userId, ids } = await setupUser();
+    await updateModel(userId, ids[0], {
+      modelId: "main",
+      capabilities: { ...text, jsonMode: "schema" },
+      contextWindow: null,
+      priceIn: 0,
+      priceOut: 0,
+    });
+    replies = [{ status: 400 }, { status: 400 }, ok];
+    expect(await runTask(userId, sum, { a: 1, b: 2 })).toEqual({ total: 3 });
+    expect(seen.map((s) => s.format)).toEqual(["json_schema", "json_object", undefined]);
   });
 
   it("超时归类为 timeout，并且会重试", async () => {

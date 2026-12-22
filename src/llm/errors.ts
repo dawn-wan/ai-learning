@@ -5,6 +5,7 @@ export type LlmErrorKind =
   | "budget"
   | "auth"
   | "not_found"
+  | "bad_request"
   | "rate_limit"
   | "network"
   | "timeout"
@@ -49,7 +50,7 @@ export function toLlmError(e: unknown): LlmError {
   if (status === 402) return new LlmError("auth", "模型厂商账户余额不足", detail);
   if (status === 429) return new LlmError("rate_limit", "模型厂商限流，请稍后再试", detail);
   if (status === 400 || status === 422) {
-    return new LlmError("not_found", `模型厂商不接受这个请求：${detail.slice(0, 160)}`, detail);
+    return new LlmError("bad_request", `模型厂商不接受这个请求：${detail.slice(0, 160)}`, detail);
   }
   if (
     err.name === "TimeoutError" ||

@@ -1,0 +1,178 @@
+"use client";
+
+import { useState } from "react";
+import { Button, Card, Field, Input, Notice, Select, Textarea } from "@/components/ui";
+import { DETAIL_LEVELS, GAOKAO_VARIANTS, GOAL_TYPES, goalSpecSchema, type GoalSpec } from "./spec";
+
+const DAYS = ["一", "二", "三", "四", "五", "六", "日"];
+
+/** 可编辑的目标卡片，新建和修改共用。 */
+export function GoalForm({
+  initial,
+  submitLabel,
+  busy,
+  error,
+  onSubmit,
+}: {
+  initial: GoalSpec;
+  submitLabel: string;
+  busy: boolean;
+  error: string;
+  onSubmit: (spec: GoalSpec) => void;
+}) {
+  const [spec, setSpec] = useState<GoalSpec>(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const set = (patch: Partial<GoalSpec>) => setSpec({ ...spec, ...patch });
+  const text = (key: "title" | "subject" | "currentLevel" | "notes") => ({
+    value: spec[key],
+    onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value }),
+  });
+  const optional = (key: "examName" | "examVariant" | "examDate") => ({
+    value: spec[key] ?? "",
+    onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value || null }),
+  });
+  const number = (key: "targetScore" | "totalScore") => ({
+    type: "number",
+    min: 0,
+    step: "any",
+    value: spec[key] ?? "",
+    onChange: (e: { target: { value: string } }) =>
+      set({ [key]: e.target.value ? Number(e.target.value) : null }),
+  });
+
+  function submit() {
+    const parsed = goalSpecSchema.safeParse(spec);
+    if (!parsed.success) {
+      setErrors(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])));
+      return;
+    }
+    setErrors({});
+    onSubmit(parsed.data);
+  }
+
+  return (
+    <Card>
+      <form
+        noValidate
+        className="grid gap-5 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Field label="目标名称" error={errors.title}>
+          <Input {...text("title")} />
+        </Field>
+        <Field label="类型">
+          <Select
+            value={spec.type}
+            onChange={(e) => set({ type: e.target.value as GoalSpec["type"] })}
+          >
+            {Object.entries(GOAL_TYPES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="科目" error={errors.subject}>
+          <Input {...text("subject")} />
+        </Field>
+        {spec.type === "exam" && (
+          <>
+            <Field label="考试名称" error={errors.examName}>
+              <Input {...optional("examName")} />
+            </Field>
+            <Field label="卷别或级别" error={errors.examVariant} hint="没有就不填">
+              <Input list="exam-variants" {...optional("examVariant")} />
+            </Field>
+            <datalist id="exam-variants">
+              {GAOKAO_VARIANTS.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+            <Field label="考试日期" error={errors.examDate}>
+              <Input type="date" {...optional("examDate")} />
+            </Field>
+            <Field label="目标分" error={errors.targetScore}>
+              <Input {...number("targetScore")} />
+            </Field>
+            <Field label="满分" error={errors.totalScore}>
+              <Input {...number("totalScore")} />
+            </Field>
+          </>
+        )}
+        <Field label="每天学习分钟数" error={errors.dailyMinutes}>
+          <Input
+            type="number"
+            min={10}
+            max={720}
+            value={spec.dailyMinutes || ""}
+            onChange={(e) => set({ dailyMinutes: Number(e.target.value) })}
+          />
+        </Field>
+        <Field label="讲解详细程度">
+          <Select
+            value={spec.detailLevel}
+            onChange={(e) => set({ detailLevel: e.target.value as GoalSpec["detailLevel"] })}
+          >
+            {Object.entries(DETAIL_LEVELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <fieldset className="text-sm sm:col-span-2">
+          <legend className="mb-2 font-medium">每周哪几天学习</legend>
+          <div className="flex flex-wrap gap-2">
+            {DAYS.map((d, i) => {
+              const day = i + 1;
+              const on = spec.studyDays.includes(day);
+              return (
+                <label
+                  key={d}
+                  className="flex min-h-10 items-center gap-2 rounded-lg border border-line px-3 has-checked:border-accent has-checked:bg-accent-soft"
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      set({
+                        studyDays: on
+                          ? spec.studyDays.filter((x) => x !== day)
+                          : [...spec.studyDays, day],
+                      })
+                    }
+                  />
+                  周{d}
+                </label>
+              );
+            })}
+          </div>
+          {errors.studyDays && <p className="mt-1 text-xs text-bad">{errors.studyDays}</p>}
+        </fieldset>
+        <div className="sm:col-span-2">
+          <Field label="当前水平" error={errors.currentLevel}>
+            <Textarea {...text("currentLevel")} />
+          </Field>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label="其他要求" hint="例如想重点学哪部分、用什么教材">
+            <Textarea {...text("notes")} />
+          </Field>
+        </div>
+        {error && (
+          <div className="sm:col-span-2">
+            <Notice tone="bad">{error}</Notice>
+          </div>
+        )}
+        <div className="sm:col-span-2">
+          <Button type="submit" disabled={busy}>
+            {busy ? "处理中" : submitLabel}
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}

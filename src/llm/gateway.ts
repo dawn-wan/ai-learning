@@ -72,6 +72,13 @@ async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
         status: "error",
         error: `${err.message}：${err.detail ?? ""}`,
       });
+      // 有的模型声称支持结构约束，却不接受某些结构写法：换成更宽松的方式再试
+      const { capabilities } = req.model;
+      if (err.kind === "bad_request" && req.schema && capabilities.jsonMode !== "none") {
+        const jsonMode = capabilities.jsonMode === "schema" ? "object" : "none";
+        req = { ...req, model: { ...req.model, capabilities: { ...capabilities, jsonMode } } };
+        continue;
+      }
       if (!err.retryable || attempt >= MAX_RETRIES) throw err;
       await backoff(attempt);
     }

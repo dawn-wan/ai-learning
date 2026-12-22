@@ -1,3 +1,4 @@
 export * from "./jobs";
+export * from "./learning";
 export * from "./llm";
 export * from "./users";

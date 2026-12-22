@@ -58,12 +58,44 @@ const backoff = (attempt: number) =>
     setTimeout(r, gatewayConfig.backoffMs * 2 ** attempt * (0.75 + Math.random() / 2)),
   );
 
+type Limits = { jsonMode?: "object" | "none"; noTemperature?: boolean };
+/** 运行中发现的模型限制，避免每次都先失败一遍 */
+const limits = new Map<string, Limits>();
+
+function applyLimits(req: GenerateRequest, l: Limits): GenerateRequest {
+  const { capabilities } = req.model;
+  return {
+    ...req,
+    temperature: l.noTemperature ? undefined : req.temperature,
+    model: {
+      ...req.model,
+      capabilities: { ...capabilities, jsonMode: l.jsonMode ?? capabilities.jsonMode },
+    },
+  };
+}
+
+/** 有的模型不接受温度参数或某些结构约束：逐项放宽再试，没有可放宽的返回 null。 */
+function loosen(req: GenerateRequest, current: Limits): Limits | null {
+  const l = { ...current };
+  const { jsonMode } = req.model.capabilities;
+  if (req.temperature !== undefined) l.noTemperature = true;
+  else if (req.schema && jsonMode !== "none")
+    l.jsonMode = jsonMode === "schema" ? "object" : "none";
+  else return null;
+  return l;
+}
+
 /** 单个模型的一次请求：可重试的错误按指数退避重试。 */
 async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
+  let found = limits.get(req.model.id) ?? {};
+  req = applyLimits(req, found);
   for (let attempt = 0; ; attempt++) {
     const started = Date.now();
     try {
-      return { ...(await generate(req)), started };
+      const result = await generate(req);
+      // 放宽后确实成功了才记住，避免因为别的原因报错而一直降级
+      limits.set(req.model.id, found);
+      return { ...result, started };
     } catch (e) {
       const err = toLlmError(e);
       await log(entry, req.model, started, {
@@ -72,11 +104,10 @@ async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
         status: "error",
         error: `${err.message}：${err.detail ?? ""}`,
       });
-      // 有的模型声称支持结构约束，却不接受某些结构写法：换成更宽松的方式再试
-      const { capabilities } = req.model;
-      if (err.kind === "bad_request" && req.schema && capabilities.jsonMode !== "none") {
-        const jsonMode = capabilities.jsonMode === "schema" ? "object" : "none";
-        req = { ...req, model: { ...req.model, capabilities: { ...capabilities, jsonMode } } };
+      const looser = err.kind === "bad_request" ? loosen(req, found) : null;
+      if (looser) {
+        found = looser;
+        req = applyLimits(req, found);
         continue;
       }
       if (!err.retryable || attempt >= MAX_RETRIES) throw err;

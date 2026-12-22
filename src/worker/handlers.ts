@@ -1,6 +1,9 @@
 import { generateLesson, rewriteBlock } from "@/features/lessons/service";
 import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { generateQuestionsJob } from "@/features/questions/service";
+import { gradeAttemptJob } from "@/features/practice/grading";
+import { prepareSession } from "@/features/practice/service";
+import { recheckQuestion } from "@/features/questions/reports";
 import { AppError } from "@/lib/errors";
 import type { JobHandlers } from "./types";
 
@@ -18,4 +21,7 @@ export const handlers: JobHandlers = {
   lesson_generate: generateLesson,
   block_rewrite: rewriteBlock,
   question_generate: generateQuestionsJob,
+  session_prepare: prepareSession,
+  grade_attempt: gradeAttemptJob,
+  question_recheck: recheckQuestion,
 };

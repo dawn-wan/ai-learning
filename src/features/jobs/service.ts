@@ -63,7 +63,7 @@ export async function getJob(userId: string, id: string) {
 }
 
 /** 未完成的任务，用于页面刷新后恢复进度显示。 */
-export async function findActiveJob(userId: string, dedupeKey: string) {
+export async function findActiveJob(userId: string, dedupeKey: string): Promise<string | null> {
   const [job] = await getDb()
     .select({ id: generationJobs.id })
     .from(generationJobs)

@@ -3,6 +3,7 @@ import { Badge, PageHeader } from "@/components/ui";
 import { getGoal } from "@/features/goals/service";
 import { LessonView } from "@/features/lessons/lesson-view";
 import { getLesson, listLessons } from "@/features/lessons/service";
+import { listQuizzes } from "@/features/practice/service";
 import { getCurrentUserId } from "@/lib/current-user";
 import { orNotFound } from "@/lib/page";
 
@@ -14,6 +15,7 @@ export default async function LessonPage({ params }: PageProps<"/lessons/[id]">)
     getGoal(userId, lesson.goalId),
     listLessons(lesson.goalId),
   ]);
+  const quizzes = await listQuizzes(id);
   const index = all.findIndex((l) => l.id === id);
   const next = all[index + 1];
   return (
@@ -41,18 +43,15 @@ export default async function LessonPage({ params }: PageProps<"/lessons/[id]">)
         ready={lesson.status === "ready"}
         completed={!!lesson.completedAt}
         nextId={next?.id ?? null}
-        blocks={lesson.blocks.map((b) =>
-          b.type === "check"
-            ? b
-            : {
-                id: b.id,
-                type: b.type,
-                title: b.title,
-                content: b.content,
-                steps: b.steps,
-                canRestore: b.history.length > 0,
-              },
-        )}
+        blocks={lesson.blocks.map((b) => ({
+          id: b.id,
+          type: b.type,
+          title: b.title,
+          content: b.content,
+          steps: b.steps,
+          canRestore: b.history.length > 0,
+        }))}
+        quizzes={quizzes}
       />
     </>
   );

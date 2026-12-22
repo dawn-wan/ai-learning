@@ -72,7 +72,7 @@ export async function openLesson(userId: string, id: string) {
       .limit(PREFETCH);
     for (const n of next) if (n.status === "pending") await enqueue(n.id);
   }
-  return { jobId };
+  return { jobId, prefetch: !overBudget };
 }
 
 export async function generateLesson({ userId, input, report }: JobContext<"lesson_generate">) {
@@ -128,7 +128,7 @@ async function editBlock(
   userId: string,
   lessonId: string,
   blockId: string,
-  edit: (b: Exclude<LessonBlock, { type: "check" }>) => LessonBlock,
+  edit: (b: LessonBlock) => LessonBlock,
 ) {
   await getDb().transaction(async (tx) => {
     const [row] = await tx
@@ -137,7 +137,7 @@ async function editBlock(
       .where(and(eq(lessons.id, lessonId), eq(lessons.userId, userId)))
       .for("update");
     const target = row?.blocks.find((b) => b.id === blockId);
-    if (!target || target.type === "check") throw notFound("内容块");
+    if (!target) throw notFound("内容块");
     await tx
       .update(lessons)
       .set({ blocks: row.blocks.map((b) => (b.id === blockId ? edit(target) : b)) })
@@ -148,7 +148,7 @@ async function editBlock(
 export async function rewriteBlock({ userId, input, report }: JobContext<"block_rewrite">) {
   const lesson = await getLesson(userId, input.lessonId);
   const block = lesson.blocks.find((b) => b.id === input.blockId);
-  if (!block || block.type === "check") throw notFound("内容块");
+  if (!block) throw notFound("内容块");
   await report(0.2, REWRITE_MODES[input.mode]);
   const old = { title: block.title, content: block.content, steps: block.steps };
   const next = await runTask(userId, blockRewrite, {

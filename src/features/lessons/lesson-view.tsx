@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { JobProgress } from "@/components/job-progress";
@@ -10,9 +11,8 @@ import { useAction } from "@/components/use-action";
 import { call, errorText } from "@/lib/client";
 import { BLOCK_TYPES, REWRITE_MODES, type BlockContent, type BlockType } from "./blocks";
 
-export type ViewBlock =
-  | (BlockContent & { id: string; type: BlockType; canRestore: boolean })
-  | { id: string; type: "check"; questionId: string };
+export type ViewBlock = BlockContent & { id: string; type: BlockType; canRestore: boolean };
+export type Quiz = { id: string; status: string; score: number; total: number };
 
 export function LessonView({
   id,
@@ -20,12 +20,14 @@ export function LessonView({
   completed,
   nextId,
   blocks,
+  quizzes,
 }: {
   id: string;
   ready: boolean;
   completed: boolean;
   nextId: string | null;
   blocks: ViewBlock[];
+  quizzes: Quiz[];
 }) {
   const router = useRouter();
   const [jobId, setJobId] = useState<string | null>(null);
@@ -52,7 +54,10 @@ export function LessonView({
 
   return (
     <div className="flex flex-col gap-8">
-      {blocks.map((b) => b.type !== "check" && <BlockView key={b.id} lessonId={id} block={b} />)}
+      {blocks.map((b) => (
+        <BlockView key={b.id} lessonId={id} block={b} />
+      ))}
+      <QuizCard lessonId={id} quizzes={quizzes} />
       <footer className="flex flex-wrap gap-2 border-t border-line pt-6">
         <Button
           variant={completed ? "secondary" : "primary"}
@@ -74,6 +79,40 @@ export function LessonView({
   );
 }
 
+function QuizCard({ lessonId, quizzes }: { lessonId: string; quizzes: Quiz[] }) {
+  const router = useRouter();
+  const { run, busy, error } = useAction();
+  const last = quizzes.find((q) => q.status === "submitted");
+  const open = quizzes.some((q) => q.status !== "submitted");
+  return (
+    <section className="rounded-xl border border-line bg-surface p-5">
+      <h2 className="font-semibold">课后小测</h2>
+      <p className="mt-1 text-sm text-muted">做几道题检查掌握情况，结果会计入掌握度。</p>
+      {last && (
+        <p className="mt-2 text-sm">
+          上次得分 {last.score} / {last.total}，
+          <Link href={`/practice/${last.id}/result`} className="text-accent underline">
+            查看结果
+          </Link>
+        </p>
+      )}
+      <Button
+        className="mt-4"
+        disabled={busy}
+        onClick={async () => {
+          const r = await run(() => call<{ id: string }>(`/api/lessons/${lessonId}/quiz`, "POST"), {
+            refresh: false,
+          });
+          if (r) router.push(`/practice/${r.id}`);
+        }}
+      >
+        {open ? "继续小测" : last ? "再测一次" : "开始小测"}
+      </Button>
+      {error && <p className="mt-2 text-sm text-bad">{error}</p>}
+    </section>
+  );
+}
+
 const FRAME: Record<BlockType, string> = {
   text: "",
   key_point: "rounded-xl bg-accent-soft p-5",
@@ -83,13 +122,7 @@ const FRAME: Record<BlockType, string> = {
   code: "",
 };
 
-function BlockView({
-  lessonId,
-  block,
-}: {
-  lessonId: string;
-  block: Exclude<ViewBlock, { type: "check" }>;
-}) {
+function BlockView({ lessonId, block }: { lessonId: string; block: ViewBlock }) {
   const router = useRouter();
   const [jobId, setJobId] = useState<string | null>(null);
   const { run, busy, error } = useAction();

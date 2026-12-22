@@ -16,14 +16,12 @@ export type BlockContent = {
   steps: string[];
 };
 
-export type LessonBlock =
-  | (BlockContent & {
-      id: string;
-      type: BlockType;
-      /** 被替换掉的旧版本，最新的在最后 */
-      history: BlockContent[];
-    })
-  | { id: string; type: "check"; questionId: string };
+export type LessonBlock = BlockContent & {
+  id: string;
+  type: BlockType;
+  /** 被替换掉的旧版本，最新的在最后 */
+  history: BlockContent[];
+};
 
 export const REWRITE_MODES = {
   another: "换个讲法",

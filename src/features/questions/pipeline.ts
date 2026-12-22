@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { textSimilarity } from "@/core/similarity";
 import { getDb } from "@/db";
 import { knowledgePoints, questionBatches, questionKps, questions } from "@/db/schema";
@@ -66,7 +66,7 @@ export function isDuplicate(a: Existing, b: Existing): boolean {
 }
 
 /** 独立解题的结果和标准答案是否一致。 */
-async function agrees(userId: string, q: CheckedQuestion, s: Solution): Promise<boolean> {
+async function agrees(userId: string, q: Verifiable, s: Solution): Promise<boolean> {
   if (!s.answerable) return false;
   const { answer } = q;
   switch (answer.kind) {
@@ -85,29 +85,41 @@ async function agrees(userId: string, q: CheckedQuestion, s: Solution): Promise<
   }
 }
 
-/** 不告诉模型标准答案，让它独立解题。返回校验结论，null 表示应当丢弃。 */
-export async function verifyQuestion(
+type Verifiable = Pick<CheckedQuestion, "stem" | "options" | "answer">;
+
+/** 不告诉模型标准答案，让它独立解一次。一致返回 null，否则返回原因。 */
+export async function verifyOnce(
   userId: string,
   type: QuestionType,
-  q: CheckedQuestion,
-): Promise<{ status: "verified" | "doubtful" | null; reason: string }> {
-  // 写作题没有唯一答案，只检查题目和评分标准是否完整（规则检查已做）
-  if (type === "writing") return { status: "verified", reason: "" };
-  const input = {
+  q: Verifiable,
+  doubt = "",
+): Promise<string | null> {
+  const s = await runTask(userId, questionSolve, {
     type,
     stem: q.stem,
     options: q.options.map(({ key, text }) => ({ key, text })),
-    blankCount: q.stem.match(BLANK)?.length ?? 0,
-  };
-  let reason = "";
+    blankCount: type === "fill" ? (q.stem.match(BLANK)?.length ?? 0) : 0,
+    doubt,
+  });
+  if (await agrees(userId, q, s)) return null;
+  const got = [...s.choices, ...s.blanks, s.finalAnswer].filter(Boolean).join("、");
+  return s.problem || `独立解题得到${got || (s.judge ? "正确" : "错误")}，和标准答案不一致`;
+}
+
+/** 返回校验结论，null 表示应当丢弃。 */
+async function verifyQuestion(
+  userId: string,
+  type: QuestionType,
+  q: Verifiable,
+): Promise<{ status: "verified" | "doubtful" | null; reason: string }> {
+  // 写作题没有唯一答案，只检查题目和评分标准是否完整（规则检查已做）
+  if (type === "writing") return { status: "verified", reason: "" };
+  let reason: string | null = null;
   for (const status of ["verified", "doubtful"] as const) {
-    const s = await runTask(userId, questionSolve, input);
-    if (await agrees(userId, q, s)) return { status, reason };
-    reason =
-      s.problem ||
-      `独立解题得到 ${[...s.choices, ...s.blanks, s.finalAnswer].filter(Boolean).join("、") || s.judge}，和标准答案不一致`;
+    reason = await verifyOnce(userId, type, q);
+    if (reason === null) return { status, reason: "" };
   }
-  return { status: null, reason };
+  return { status: null, reason: reason! };
 }
 
 /**
@@ -266,18 +278,6 @@ export async function generateQuestions(
     await saveStats();
   }
   return ids;
-}
-
-/** 作废一道题：以后不再使用，历史记录保留。 */
-export async function voidQuestion(userId: string, id: string) {
-  const rows = await getDb()
-    .update(questions)
-    .set({ verifyStatus: "voided" })
-    .where(
-      and(eq(questions.id, id), eq(questions.userId, userId), ne(questions.verifyStatus, "voided")),
-    )
-    .returning({ id: questions.id });
-  return rows.length > 0;
 }
 
 export async function assertPoints(userId: string, syllabusId: string, kpIds: string[]) {

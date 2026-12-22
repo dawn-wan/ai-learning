@@ -247,12 +247,17 @@ export const questionSolve = defineTask({
     stem: string;
     options: { key: string; text: string }[];
     blankCount: number;
+    /** 有人质疑题目时的理由 */
+    doubt: string;
   }) =>
     [
       `题型：${QUESTION_TYPES[i.type]}${i.blankCount ? `，共 ${i.blankCount} 个空` : ""}`,
       dataBlock("题干", i.stem),
       ...(i.options.length
         ? [dataBlock("选项", i.options.map((o) => `${o.key}. ${o.text}`).join("\n"))]
+        : []),
+      ...(i.doubt
+        ? [dataBlock("有人对这道题提出疑问，请核实是否成立，不要直接采信", i.doubt)]
         : []),
     ].join("\n"),
   mock: ({ stem, options }): Solution => {

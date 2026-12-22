@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 127.0.0.1",
+    "dev": "node scripts/dev.mjs dev",
     "build": "next build",
-    "start": "next start -H 127.0.0.1",
+    "start": "node scripts/dev.mjs start",
     "lint": "eslint --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
@@ -17,7 +17,9 @@
     "db:up": "docker compose up -d --build --wait",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
-    "db:reset": "docker compose down -v && npm run db:up && npm run db:migrate"
+    "db:reset": "docker compose down -v && npm run db:up && npm run db:migrate",
+    "worker": "tsx --env-file=.env src/worker/main.ts",
+    "test:e2e": "next build && playwright test"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.127",

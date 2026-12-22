@@ -1,0 +1,243 @@
+import { z } from "zod";
+import { getDb } from "@/db";
+import { llmCalls } from "@/db/schema";
+import { embedWithSdk, generateWithSdk } from "./adapters/ai-sdk";
+import { generateWithMock } from "./adapters/mock";
+import type { GenerateRequest, Message, ResolvedModel } from "./adapters/types";
+import { assertBudget } from "./budget";
+import { LlmError, toLlmError } from "./errors";
+import { parseModelJson } from "./json";
+import { resolveModels } from "./routing";
+import { DATA_RULE, type TaskDef } from "./task";
+
+const MAX_RETRIES = 3;
+const MAX_REPAIRS = 2;
+const DEFAULT_TIMEOUT = 180_000;
+
+/** 退避的基础间隔，测试里设为 0。 */
+export const gatewayConfig = { backoffMs: 1000 };
+
+type LogEntry = {
+  userId: string;
+  task: string;
+  promptName: string;
+  promptVersion: number;
+};
+
+const generate = (req: GenerateRequest) =>
+  req.model.protocol === "mock" ? generateWithMock(req) : generateWithSdk(req);
+
+async function log(
+  entry: LogEntry,
+  model: ResolvedModel,
+  started: number,
+  r: {
+    tokensIn: number;
+    tokensOut: number;
+    status: "ok" | "invalid_output" | "error";
+    error?: string;
+  },
+) {
+  await getDb()
+    .insert(llmCalls)
+    .values({
+      ...entry,
+      modelId: model.id,
+      modelName: `${model.providerName} / ${model.modelId}`,
+      tokensIn: r.tokensIn,
+      tokensOut: r.tokensOut,
+      cost: (r.tokensIn * model.priceIn + r.tokensOut * model.priceOut) / 1_000_000,
+      latencyMs: Date.now() - started,
+      status: r.status,
+      error: r.error?.slice(0, 1000),
+    });
+}
+
+const backoff = (attempt: number) =>
+  new Promise((r) =>
+    setTimeout(r, gatewayConfig.backoffMs * 2 ** attempt * (0.75 + Math.random() / 2)),
+  );
+
+/** 单个模型的一次请求：可重试的错误按指数退避重试。 */
+async function generateWithRetry(req: GenerateRequest, entry: LogEntry) {
+  for (let attempt = 0; ; attempt++) {
+    const started = Date.now();
+    try {
+      return { ...(await generate(req)), started };
+    } catch (e) {
+      const err = toLlmError(e);
+      await log(entry, req.model, started, {
+        tokensIn: 0,
+        tokensOut: 0,
+        status: "error",
+        error: `${err.message}：${err.detail ?? ""}`,
+      });
+      if (!err.retryable || attempt >= MAX_RETRIES) throw err;
+      await backoff(attempt);
+    }
+  }
+}
+
+function buildInstructions<I, O>(def: TaskDef<I, O>): string {
+  return [
+    def.instructions.trim(),
+    DATA_RULE,
+    "只输出一个 JSON，不要输出其他文字。公式用 LaTeX，行内用 $...$，独立成行用 $$...$$；JSON 字符串里的反斜杠要写成两个。",
+    `JSON 必须符合这个结构：\n${JSON.stringify(z.toJSONSchema(def.schema, { io: "input" }))}`,
+  ].join("\n\n");
+}
+
+async function runOnModel<I, O>(
+  def: TaskDef<I, O>,
+  input: I,
+  model: ResolvedModel,
+  entry: LogEntry,
+  params: { temperature?: number; maxOutputTokens?: number },
+): Promise<O> {
+  const messages: Message[] = [{ role: "user", content: def.prompt(input) }];
+  let problem = "";
+  for (let repair = 0; repair <= MAX_REPAIRS; repair++) {
+    const r = await generateWithRetry(
+      {
+        model,
+        instructions: buildInstructions(def),
+        messages,
+        schema: def.schema,
+        temperature: params.temperature ?? def.temperature,
+        maxOutputTokens: params.maxOutputTokens ?? def.maxOutputTokens,
+        timeoutMs: def.timeoutMs ?? DEFAULT_TIMEOUT,
+        origin: { def, input },
+      },
+      entry,
+    );
+    try {
+      const parsed = def.schema.safeParse(parseModelJson(r.text));
+      if (parsed.success) {
+        await log(entry, model, r.started, { ...r, status: "ok" });
+        return parsed.data;
+      }
+      problem = z.prettifyError(parsed.error);
+    } catch (e) {
+      problem = e instanceof Error ? e.message : String(e);
+    }
+    await log(entry, model, r.started, { ...r, status: "invalid_output", error: problem });
+    messages.push(
+      { role: "assistant", content: r.text || "（空）" },
+      {
+        role: "user",
+        content: `上面的输出不符合要求：\n${problem.slice(0, 2000)}\n请修正后重新输出完整的 JSON。`,
+      },
+    );
+  }
+  throw new LlmError("invalid_output", "模型多次返回了不符合要求的内容，请重试或更换模型", problem);
+}
+
+/**
+ * 执行一个 AI 任务，返回通过结构校验的结果。业务代码调用模型的唯一入口。
+ * 流程：查预算 → 选模型 → 调用 → 校验并修正 → 失败则换备用模型 → 记录每次调用。
+ */
+export async function runTask<I, O>(userId: string, def: TaskDef<I, O>, input: I): Promise<O> {
+  await assertBudget(userId);
+  const { models, params } = await resolveModels(userId, def.task);
+  const entry = { userId, task: def.task, promptName: def.name, promptVersion: def.version };
+  let last: LlmError | undefined;
+  for (const model of models) {
+    try {
+      return await runOnModel(def, input, model, entry, params);
+    } catch (e) {
+      last = toLlmError(e);
+    }
+  }
+  throw last!;
+}
+
+/** 计算向量。没有配置向量模型时返回 null，由调用方退回文本相似度。 */
+export async function embedTexts(
+  userId: string,
+  values: string[],
+): Promise<{ modelId: string; vectors: number[][] } | null> {
+  if (!values.length) return null;
+  let model: ResolvedModel;
+  try {
+    model = (await resolveModels(userId, "embed")).models[0];
+  } catch (e) {
+    if (e instanceof LlmError && e.kind === "no_model") return null;
+    throw e;
+  }
+  await assertBudget(userId);
+  const entry = { userId, task: "embed", promptName: "embed", promptVersion: 1 };
+  const started = Date.now();
+  try {
+    const r = await embedWithSdk(model, values, 60_000);
+    await log(entry, model, started, { tokensIn: r.tokens, tokensOut: 0, status: "ok" });
+    return { modelId: model.id, vectors: r.embeddings };
+  } catch (e) {
+    const err = toLlmError(e);
+    await log(entry, model, started, {
+      tokensIn: 0,
+      tokensOut: 0,
+      status: "error",
+      error: err.detail ?? err.message,
+    });
+    // 去重和检索只是辅助，向量失败不应该让主流程失败
+    return null;
+  }
+}
+
+/** 测试连接：直接请求指定模型，不走路由和预算，也不重试。 */
+export async function probeModel(
+  userId: string,
+  model: ResolvedModel,
+): Promise<{ ok: true; jsonMode: "schema" | "object" | "none" } | { ok: false; message: string }> {
+  const entry = { userId, task: "probe", promptName: "probe", promptVersion: 1 };
+  const request = async (jsonMode: "schema" | "object" | "none", schema?: z.ZodType) => {
+    const started = Date.now();
+    const target = { ...model, capabilities: { ...model.capabilities, jsonMode } };
+    try {
+      const r = await generate({
+        model: target,
+        instructions: schema ? '只输出 JSON：{"answer":"ok"}' : "只回复 OK",
+        messages: [{ role: "user", content: "测试" }],
+        schema,
+        timeoutMs: 30_000,
+      });
+      await log(entry, model, started, { ...r, status: "ok" });
+      return r.text;
+    } catch (e) {
+      const err = toLlmError(e);
+      await log(entry, model, started, {
+        tokensIn: 0,
+        tokensOut: 0,
+        status: "error",
+        error: err.detail ?? err.message,
+      });
+      throw err;
+    }
+  };
+
+  if (model.capabilities.embedding) {
+    try {
+      await embedWithSdk(model, ["测试"], 30_000);
+      return { ok: true, jsonMode: "none" };
+    } catch (e) {
+      return { ok: false, message: toLlmError(e).message };
+    }
+  }
+  try {
+    await request("none");
+  } catch (e) {
+    return { ok: false, message: toLlmError(e).message };
+  }
+  if (model.protocol === "mock") return { ok: true, jsonMode: "schema" };
+  const schema = z.object({ answer: z.string() });
+  for (const mode of ["schema", "object"] as const) {
+    try {
+      if (schema.safeParse(parseModelJson(await request(mode, schema))).success) {
+        return { ok: true, jsonMode: mode };
+      }
+    } catch {
+      // 不支持这种方式，继续试下一种
+    }
+  }
+  return { ok: true, jsonMode: "none" };
+}

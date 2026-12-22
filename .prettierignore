@@ -5,3 +5,6 @@ coverage
 package-lock.json
 next-env.d.ts
 AGENTS.md
+drizzle
+test-results
+playwright-report

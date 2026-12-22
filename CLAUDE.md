@@ -1,0 +1,29 @@
+# AI 学习平台
+
+@AGENTS.md
+
+## 开工前
+
+1. 读 `C:\workProject\docs\ai-learning\PROGRESS.md`，确认当前步骤。
+2. 读同目录 `开发计划.md` 里的该步骤，以及 `设计文档.md` 的对应章节。
+3. 一次只做一步。不属于本步的想法记到 PROGRESS 的「待办与想法」。
+
+收工时：`npm run check` 通过 → 按步骤的「验收」逐项验证 → 提交 Git（以步骤号开头，如 `S05: ...`）→ 更新 PROGRESS。日志只写实际跑过的验证。
+
+## 架构约束（必须遵守）
+
+1. **所有模型调用只走 LLM 网关**（`src/llm`），业务代码不直接引用厂商 SDK。
+2. **算法层是纯函数**（`src/core`），不碰数据库和网络，必须有单测。
+3. **超过约 10 秒的生成放后台任务**，页面显示进度；答疑对话直接流式返回。
+
+## 环境
+
+- Node 版本见 `.nvmrc`。本机全局是 v16，不要执行 `nvm use`（会影响其他项目）。
+  - PowerShell：`. .\scripts\use-node.ps1`
+  - Git Bash：`export PATH="$(cygpath "$NVM_HOME")/v$(cat .nvmrc):$PATH"`
+- 加登录之前，服务只监听 `127.0.0.1`。
+- 不要提交 `.env`；新增环境变量时同步更新 `.env.example`。
+
+## Git
+
+- 提交身份是 `dawn-wan`，只在本仓库配置，不要改全局配置。

@@ -1,26 +1,145 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --sunken: #eceeea;
+  --line: #d9ddd6;
+  --fg: #1c2420;
+  --muted: #5d6963;
+  --accent: #0f6b57;
+  --accent-soft: #dcefe8;
+  --on-accent: #ffffff;
+  --good: #1f7a3d;
+  --good-soft: #dff1e4;
+  --warn: #8a5a00;
+  --warn-soft: #faeccd;
+  --bad: #b3321f;
+  --bad-soft: #f9e0db;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131715;
+    --surface: #1b211e;
+    --sunken: #242b27;
+    --line: #343d38;
+    --fg: #e6ebe8;
+    --muted: #9aa8a1;
+    --accent: #5cc2a5;
+    --accent-soft: #1d3a32;
+    --on-accent: #0c1a15;
+    --good: #74c98d;
+    --good-soft: #1c3626;
+    --warn: #e2b25a;
+    --warn-soft: #3a2f16;
+    --bad: #f0907f;
+    --bad-soft: #42221d;
+  }
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
   /* 用系统字体，不依赖外网字体服务 */
   --font-sans: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--bg);
+  color: var(--fg);
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
+button:not(:disabled),
+summary,
+label:has(input[type="radio"], input[type="checkbox"]) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Markdown 正文 */
+.prose-ai {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.prose-ai > * + * {
+  margin-top: 0.75em;
+}
+.prose-ai :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  line-height: 1.4;
+}
+.prose-ai :is(h1, h2) {
+  font-size: 1.2em;
+}
+.prose-ai ul {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.prose-ai ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.prose-ai a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.prose-ai code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--sunken);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.prose-ai pre {
+  background: var(--sunken);
+  border-radius: 8px;
+  padding: 0.9em 1em;
+  overflow-x: auto;
+}
+.prose-ai pre code {
+  background: none;
+  padding: 0;
+}
+.prose-ai table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.prose-ai :is(th, td) {
+  border: 1px solid var(--line);
+  padding: 0.35em 0.7em;
+}
+.prose-ai blockquote {
+  border-left: 3px solid var(--line);
+  padding-left: 1em;
+  color: var(--muted);
+}
+.prose-ai .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25em 0;
+}
+.prose-ai .katex-error {
+  color: var(--bad) !important;
+  font-family: var(--font-mono);
 }

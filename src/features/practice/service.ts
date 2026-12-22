@@ -1,10 +1,19 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { attempts, gradings, practiceSessions, questionReports, questions } from "@/db/schema";
+import {
+  attempts,
+  gradings,
+  mistakes,
+  practiceSessions,
+  questionReports,
+  questions,
+} from "@/db/schema";
 import { getGoal } from "@/features/goals/service";
 import { enqueueJob, findActiveJob } from "@/features/jobs/service";
 import { getLesson } from "@/features/lessons/service";
+import { diagnoseJobKey } from "@/features/mistakes/sync";
+import { unusedVariants, variantRequest } from "@/features/mistakes/service";
 import { assertPoints, generateQuestions } from "@/features/questions/pipeline";
 import type { QuestionRow } from "@/features/questions/service";
 import { BLANK, isSubjective, QUESTION_TYPE_KEYS } from "@/features/questions/types";
@@ -103,13 +112,24 @@ export async function prepareSession({ userId, input, report }: JobContext<"sess
   let items = await pickFromBank(userId, session.items);
   const missing = Map.groupBy(
     items.filter((i) => !i.questionId),
-    (i) => `${i.kpId}/${i.type}/${i.difficulty}`,
+    (i) => [i.kpId, i.type, i.difficulty, i.mistakeId, i.level].join("/"),
   );
   let done = 0;
   for (const group of missing.values()) {
-    const { kpId, type, difficulty } = group[0];
+    const { kpId, type, difficulty, mistakeId, level } = group[0];
     await report(done / missing.size, `出题 ${done + 1} / ${missing.size}`);
-    await generateQuestions(userId, goal.spec, { kpId, type, difficulty, count: group.length });
+    const req = { kpId, type, difficulty, count: group.length };
+    if (mistakeId && level) {
+      const variant = await variantRequest(userId, mistakeId, level);
+      const ready = await unusedVariants(variant.questionId, level);
+      const ids =
+        ready.length >= group.length
+          ? ready
+          : await generateQuestions(userId, goal.spec, { ...req, variant });
+      group.forEach((item, n) => (item.questionId = ids[n] ?? null));
+    } else {
+      await generateQuestions(userId, goal.spec, req);
+    }
     done++;
   }
   items = await pickFromBank(userId, items);
@@ -162,7 +182,18 @@ export async function getSession(userId: string, id: string) {
         db.select().from(attempts).where(eq(attempts.sessionId, id)),
       ])
     : [[], []];
-  const [grades, reports] = await Promise.all([
+  const [wrong, grades, reports] = await Promise.all([
+    done.length
+      ? db
+          .select()
+          .from(mistakes)
+          .where(
+            inArray(
+              mistakes.attemptId,
+              done.map((a) => a.id),
+            ),
+          )
+      : [],
     done.length
       ? db
           .select()
@@ -194,6 +225,7 @@ export async function getSession(userId: string, id: string) {
         const level = attempt?.hintLevel ?? session.hints[q.id] ?? 0;
         const history = grades.filter((g) => g.attemptId === attempt?.id);
         const grading = history.at(-1);
+        const mistake = wrong.find((m) => m.attemptId === attempt?.id);
         const report = reports.filter((r) => r.questionId === q.id).at(-1);
         return {
           ...publicQuestion(q),
@@ -216,6 +248,17 @@ export async function getSession(userId: string, id: string) {
                       comment: grading.comment,
                       confidence: grading.confidence,
                       revisions: history.length,
+                    }
+                  : null,
+                mistake: mistake
+                  ? {
+                      id: mistake.id,
+                      cause: mistake.cause,
+                      causeSource: mistake.causeSource,
+                      analysis: mistake.analysis,
+                      jobId: mistake.cause
+                        ? null
+                        : await findActiveJob(userId, diagnoseJobKey(mistake.id)),
                     }
                   : null,
                 solution: {

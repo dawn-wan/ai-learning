@@ -8,6 +8,7 @@ import { useAction } from "@/components/use-action";
 import { Solution } from "@/features/questions/question-body";
 import { isSubjective } from "@/features/questions/types";
 import { call } from "@/lib/client";
+import { CauseBox } from "@/features/mistakes/cause-box";
 import type { PracticeQuestion } from "./service";
 import { LOW_CONFIDENCE, type StudentAnswer } from "./types";
 
@@ -132,6 +133,7 @@ export function QuestionResult({
           {r.grading.comment && <MathMarkdown>{r.grading.comment}</MathMarkdown>}
         </>
       )}
+      {r.mistake && !r.voided && <CauseBox mistake={r.mistake} onChange={onChange} />}
       <Solution
         {...r.solution}
         // 评分点已经在上面逐项列出

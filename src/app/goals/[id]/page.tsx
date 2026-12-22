@@ -5,6 +5,8 @@ import { GoalActions } from "@/features/goals/goal-actions";
 import { getGoal, latestSyllabusJob } from "@/features/goals/service";
 import { GOAL_TYPES } from "@/features/goals/spec";
 import { listLessons } from "@/features/lessons/service";
+import { MasteryMap } from "@/features/progress/mastery-map";
+import { loadMastery } from "@/features/progress/queries";
 import { countUnverified, loadSyllabus } from "@/features/syllabus/service";
 import { orNotFound } from "@/lib/page";
 import { getCurrentUserId } from "@/lib/current-user";
@@ -41,10 +43,11 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
       </>
     );
   }
-  const [{ modules }, lessons, unverified] = await Promise.all([
+  const [{ modules }, lessons, unverified, mastery] = await Promise.all([
     loadSyllabus(goal.syllabusId),
     listLessons(id),
     countUnverified(goal.syllabusId),
+    loadMastery(id),
   ]);
   const done = lessons.filter((l) => l.completedAt).length;
   const next = lessons.find((l) => !l.completedAt);
@@ -83,6 +86,7 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
             </ButtonLink>
           </div>
         </Card>
+        <MasteryMap goalId={id} modules={modules} mastery={mastery} />
         {modules.map((m) => {
           const list = lessons.filter((l) => l.moduleId === m.id);
           if (!list.length) return null;

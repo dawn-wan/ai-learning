@@ -18,6 +18,7 @@ export type JobInputs = {
   /** 给练习里空缺的位置出题 */
   session_prepare: { sessionId: string };
   grade_attempt: { attemptId: string; appeal: string };
+  mistake_diagnose: { mistakeId: string };
   question_recheck: { reportId: string };
   block_rewrite: { lessonId: string; blockId: string; mode: RewriteMode };
 };

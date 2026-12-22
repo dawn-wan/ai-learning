@@ -43,6 +43,13 @@
       "when": 1797944016999,
       "tag": "0005_practice",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797944442199,
+      "tag": "0006_progress",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,7 @@ import { normalizeText } from "@/core/similarity";
 import { getDb } from "@/db";
 import { attempts, gradings, questions } from "@/db/schema";
 import { enqueueJob } from "@/features/jobs/service";
+import { afterGrade } from "@/features/progress/after-grade";
 import { answersMatch } from "@/features/questions/match";
 import type { QuestionRow } from "@/features/questions/service";
 import { isSubjective } from "@/features/questions/types";
@@ -146,6 +147,7 @@ export async function applyGrade(userId: string, attemptId: string, grade: Grade
       .set({ score: grade.score, status: "graded" })
       .where(eq(attempts.id, attemptId));
   });
+  await afterGrade(userId, attemptId);
 }
 
 export async function loadAttempt(userId: string, id: string) {

@@ -76,6 +76,8 @@ export async function pickFromBank<T extends SessionItem | Slot>(
   ]);
   return slots.map((slot) => {
     if ("questionId" in slot && slot.questionId) return { ...slot, questionId: slot.questionId };
+    // 错题的衍生题围绕原题生成，不能用普通题代替
+    if ("mistakeId" in slot && slot.mistakeId) return { ...slot, questionId: null };
     const [best] = rows
       .filter(
         (r) =>

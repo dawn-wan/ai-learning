@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { attempts, questionReports, questions } from "@/db/schema";
 import { enqueueJob } from "@/features/jobs/service";
+import { afterGrade } from "@/features/progress/after-grade";
 import { AppError, notFound } from "@/lib/errors";
 import type { JobContext } from "@/worker/types";
 import { verifyOnce } from "./pipeline";
@@ -34,10 +35,15 @@ export async function reportQuestion(userId: string, id: string, reason: string)
 /** 作废题目：不再使用，已有的作答不计入统计。 */
 export async function voidQuestion(userId: string, id: string) {
   await getQuestion(userId, id);
-  await getDb().transaction(async (tx) => {
+  const affected = await getDb().transaction(async (tx) => {
     await tx.update(questions).set({ verifyStatus: "voided" }).where(eq(questions.id, id));
-    await tx.update(attempts).set({ voided: true }).where(eq(attempts.questionId, id));
+    return tx
+      .update(attempts)
+      .set({ voided: true })
+      .where(eq(attempts.questionId, id))
+      .returning({ id: attempts.id });
   });
+  for (const a of affected) await afterGrade(userId, a.id);
 }
 
 /** 用户坚持认为题目有误，直接作废。 */

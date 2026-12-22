@@ -1,6 +1,7 @@
 import { generateLesson, rewriteBlock } from "@/features/lessons/service";
 import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { generateQuestionsJob } from "@/features/questions/service";
+import { diagnoseMistake } from "@/features/mistakes/sync";
 import { gradeAttemptJob } from "@/features/practice/grading";
 import { prepareSession } from "@/features/practice/service";
 import { recheckQuestion } from "@/features/questions/reports";
@@ -24,4 +25,5 @@ export const handlers: JobHandlers = {
   session_prepare: prepareSession,
   grade_attempt: gradeAttemptJob,
   question_recheck: recheckQuestion,
+  mistake_diagnose: diagnoseMistake,
 };

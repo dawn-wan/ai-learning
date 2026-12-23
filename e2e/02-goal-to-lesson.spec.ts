@@ -41,6 +41,7 @@ test("从一句话目标到学完第一课", async ({ page }) => {
 
   // 学习第一课
   await page.getByRole("link", { name: "返回目标" }).click();
+  await expect(page.locator('li a[href^="/lessons/"]').first()).toBeVisible();
   await page.getByRole("link", { name: "开始学习" }).click();
   await expect(page.getByRole("heading", { name: "移项变号" })).toBeVisible();
   await expect(page.locator("[data-block=diagram] svg.mermaid")).toBeVisible();

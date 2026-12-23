@@ -16,6 +16,7 @@ import { getGoal } from "@/features/goals/service";
 import { describeSpec } from "@/features/goals/spec";
 import { BLOCK_TYPES, type BlockContent, type LessonBlock } from "@/features/lessons/blocks";
 import { getLesson } from "@/features/lessons/service";
+import { findExcerpts } from "@/features/materials/service";
 import { isWrong, pointsOfQuestion, studentAnswerText } from "@/features/mistakes/sync";
 import { nextHint, studentAnswer } from "@/features/practice/service";
 import { loadMastery } from "@/features/progress/queries";
@@ -269,7 +270,14 @@ export async function ask(
         .orderBy(desc(tutorMessages.createdAt))
         .limit(HISTORY)
     : [];
+  const excerpts = await findExcerpts(
+    userId,
+    goal.syllabusId,
+    [input.text, ...kps.map((k) => k.name)].join("\n"),
+    3,
+  );
   const data: TutorInput = {
+    materials: excerpts.list,
     ...rest,
     spec: describeSpec(goal.spec),
     points: kps.map((k) => ({

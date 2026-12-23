@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CAUSE_KEYS, CAUSES, type Cause } from "@/core/causes";
 import { QUESTION_TYPES, type QuestionType, type VariantLevel } from "@/features/questions/types";
-import { dataBlock, defineTask } from "../task";
+import { dataBlock, defineTask, materialBlock, REFS_RULE } from "../task";
 
 const draftSchema = z.object({
   stem: z.string(),
@@ -21,6 +21,7 @@ const draftSchema = z.object({
   rubric: z.array(z.object({ point: z.string(), score: z.number() })),
   estSeconds: z.number(),
   relatedCodes: z.array(z.string()),
+  refs: z.array(z.string()),
 });
 export type QuestionDraft = z.infer<typeof draftSchema>;
 
@@ -36,6 +37,7 @@ export type GenerateInput = {
   /** 该知识点已有多少题 */
   existingCount: number;
   related: { code: string; name: string }[];
+  materials: { code: string; source: string; content: string }[];
   /** 错题强化：围绕一道做错的题出新题 */
   variant: {
     level: VariantLevel;
@@ -90,6 +92,7 @@ function demoDraft(input: GenerateInput, n: number): QuestionDraft {
     rubric: [],
     estSeconds: 60,
     relatedCodes: [],
+    refs: input.materials.slice(0, 1).map((m) => m.code),
   };
   const wrong = (text: string, mistake: string, cause: Cause) => ({
     text,
@@ -167,7 +170,7 @@ function demoDraft(input: GenerateInput, n: number): QuestionDraft {
 export const questionGenerate = defineTask({
   name: "question_generate",
   task: "question_generate",
-  version: 2,
+  version: 3,
   timeoutMs: 240_000,
   schema: z.object({ questions: z.array(draftSchema).min(1).max(10) }),
   instructions: `你是资深命题老师。按要求出题，每道题都必须正确、无歧义、条件完整。
@@ -179,9 +182,11 @@ export const questionGenerate = defineTask({
 - estSeconds：该水平学生的预计用时（秒）。
 - relatedCodes：除本知识点外还用到的知识点编号，只能从给出的列表里选，没有就给空数组。
 - cause 可选：${CAUSE_KEYS.map((k) => `${k}（${CAUSES[k]}）`).join("、")}；正确选项填 none。
+- ${REFS_RULE}
 - 用不到的字段：数组给 []，文字给 ""，judgeAnswer 给 false。
 其他要求：
 - 解析和提示里不要用 A、B、C、D 指代选项，因为选项顺序会被打乱；也不要出「以上都对」这类选项。
+- 参考资料里的例题和习题不要原样照搬，要换数据或情境；题干必须自己完整，不能写「根据资料」。
 - 不要照搬真题，不要写成某年某卷的题。
 - 几道题之间、和已有的题之间，考查角度或情境要有区别。`,
   prompt: (i: GenerateInput) =>
@@ -190,6 +195,7 @@ export const questionGenerate = defineTask({
       dataBlock("知识点", i.point),
       dataBlock("其他知识点", i.related.map((r) => `${r.code} ${r.name}`).join("\n")),
       dataBlock("已有的题干（不要重复）", i.avoid),
+      ...materialBlock(i.materials),
       ...(i.variant
         ? [
             dataBlock("学生做错的原题", {

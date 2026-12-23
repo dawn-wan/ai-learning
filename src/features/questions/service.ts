@@ -64,6 +64,7 @@ export async function listQuestions(syllabusId: string, opts: { kpId?: string; s
       answer: questions.answer,
       steps: questions.steps,
       rubric: questions.rubric,
+      refs: questions.refs,
       difficulty: questions.difficulty,
       verifyStatus: questions.verifyStatus,
       variantLevel: questions.variantLevel,

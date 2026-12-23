@@ -8,6 +8,10 @@ export type JobInputs = {
   demo: { steps: number; delayMs: number; failAt?: number };
   syllabus_build: { goalId: string };
   syllabus_import: { goalId: string; text: string };
+  /** 解析导入的资料 */
+  material_import: { materialId: string };
+  /** 识别作答照片 */
+  photo_read: { photoId: string };
   lesson_generate: { lessonId: string };
   question_generate: {
     goalId: string;

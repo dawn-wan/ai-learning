@@ -179,6 +179,8 @@ export async function deletePoint(userId: string, id: string) {
 }
 
 export async function confirmSyllabus(userId: string, syllabusId: string) {
+  const own = and(eq(syllabi.id, syllabusId), eq(syllabi.userId, userId));
+  if (!(await getDb().$count(syllabi, own))) throw notFound("知识图谱");
   await getDb()
     .update(knowledgePoints)
     .set({ source: "user_confirmed" })

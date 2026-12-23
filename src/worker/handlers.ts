@@ -3,9 +3,11 @@ import { draftBlueprint } from "@/features/exams/blueprints";
 import { prepareExam } from "@/features/exams/paper";
 import { gradeExam } from "@/features/exams/service";
 import { generateLesson, rewriteBlock } from "@/features/lessons/service";
+import { importMaterial } from "@/features/materials/service";
 import { buildSyllabus, importOutline } from "@/features/syllabus/build";
 import { generateQuestionsJob } from "@/features/questions/service";
 import { diagnoseMistake } from "@/features/mistakes/sync";
+import { readPhoto } from "@/features/photos/read";
 import { gradeAttemptJob } from "@/features/practice/grading";
 import { prepareSession } from "@/features/practice/service";
 import { recheckQuestion } from "@/features/questions/reports";
@@ -23,6 +25,8 @@ export const handlers: JobHandlers = {
   },
   syllabus_build: buildSyllabus,
   syllabus_import: importOutline,
+  material_import: importMaterial,
+  photo_read: readPhoto,
   lesson_generate: generateLesson,
   block_rewrite: rewriteBlock,
   question_generate: generateQuestionsJob,

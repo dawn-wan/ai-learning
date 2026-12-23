@@ -1,3 +1,5 @@
+import type { MaterialRef } from "@/features/materials/types";
+
 export const BLOCK_TYPES = {
   text: "讲解",
   key_point: "要点",
@@ -19,6 +21,8 @@ export type BlockContent = {
 export type LessonBlock = BlockContent & {
   id: string;
   type: BlockType;
+  /** 参考的资料；以前生成的课程没有这一项 */
+  refs?: MaterialRef[];
   /** 被替换掉的旧版本，最新的在最后 */
   history: BlockContent[];
 };

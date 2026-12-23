@@ -17,7 +17,7 @@ import type { PracticeQuestion, PracticeSession } from "./service";
 import type { StudentAnswer } from "./types";
 
 /** 做题页，所有练习模式共用。一次显示一题，提交后立即看到结果。 */
-export function PracticeView({ initial }: { initial: PracticeSession }) {
+export function PracticeView({ initial, photo }: { initial: PracticeSession; photo: boolean }) {
   const router = useRouter();
   const [session, setSession] = useState(initial);
   const firstOpen = initial.questions.findIndex((q) => !q.result);
@@ -69,6 +69,7 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
         {open >= 0 ? (
           <Card>
             <QuestionPanel
+              photo={photo}
               key={q.id}
               sessionId={session.id}
               question={q}
@@ -132,6 +133,7 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
       </nav>
       <Card>
         <QuestionPanel
+          photo={photo}
           key={`${q.id}-${q.result?.status ?? "open"}`}
           sessionId={session.id}
           question={q}
@@ -166,12 +168,14 @@ export function PracticeView({ initial }: { initial: PracticeSession }) {
 }
 
 function QuestionPanel({
+  photo,
   sessionId,
   question: q,
   placement = false,
   onSession,
   onChange,
 }: {
+  photo: boolean;
   sessionId: string;
   question: PracticeQuestion;
   placement?: boolean;
@@ -234,7 +238,13 @@ function QuestionPanel({
             if (isAnswered(answer)) submit(answer);
           }}
         >
-          <AnswerInput question={q} value={answer} onChange={update} disabled={busy} />
+          <AnswerInput
+            question={q}
+            value={answer}
+            onChange={update}
+            disabled={busy}
+            photo={photo}
+          />
           {q.hints.length > 0 && (
             <ol className="mt-4 flex flex-col gap-2">
               {q.hints.map((h, i) => (

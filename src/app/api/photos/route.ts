@@ -1,0 +1,21 @@
+import { z } from "zod";
+import { MAX_PHOTO_MB } from "@/features/photos/image";
+import { addPhoto } from "@/features/photos/service";
+import { api } from "@/lib/api";
+import { AppError } from "@/lib/errors";
+
+/** 上传一张作答照片：POST /api/photos?questionId=… */
+export const POST = api(
+  null,
+  async ({ userId, req }) => {
+    const id = z.uuid().safeParse(new URL(req.url).searchParams.get("questionId"));
+    if (!id.success) throw new AppError("缺少题目");
+    if (Number(req.headers.get("content-length") ?? Infinity) > (MAX_PHOTO_MB + 1) * 1024 * 1024) {
+      throw new AppError(`图片不能超过 ${MAX_PHOTO_MB} MB`, 413);
+    }
+    const file = (await req.formData().catch(() => null))?.get("file");
+    if (!(file instanceof File)) throw new AppError("请选择照片");
+    return addPhoto(userId, id.data, file);
+  },
+  { model: true },
+);

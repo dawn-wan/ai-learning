@@ -117,6 +117,19 @@ describe("练习", () => {
     await expect(submit(userId, id, other.id, answerFor(other, true))).rejects.toThrow("已经结束");
   });
 
+  it("已经交过的填空题再提交，不会再问模型", async () => {
+    let asked = 0;
+    setMock("answer_equivalence", () => {
+      asked++;
+      return { equivalent: false };
+    });
+    const { userId, id, list } = await practice(["fill"]);
+    await submit(userId, id, list[0].id, { kind: "fill", blanks: ["答案是四"] });
+    expect(asked).toBe(1);
+    await submit(userId, id, list[0].id, { kind: "fill", blanks: ["答案是五"] });
+    expect(asked).toBe(1);
+  });
+
   it("预算用完时填空仍能做，只提示自行核对", async () => {
     const { userId, id, list } = await practice(["fill"]);
     await setBudgets(userId, { day: 0, month: null });

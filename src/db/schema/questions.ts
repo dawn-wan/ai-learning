@@ -11,6 +11,7 @@ import {
   text,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { MaterialRef } from "@/features/materials/types";
 import type {
   QuestionAnswer,
   QuestionOption,
@@ -50,6 +51,8 @@ export const questions = pgTable(
     /** 向量只能和同一个模型算出来的比较 */
     embeddingModelId: uuid("embedding_model_id"),
     promptVersion: integer("prompt_version").notNull(),
+    /** 出题时参考的资料 */
+    refs: jsonb("refs").$type<MaterialRef[]>().notNull().default([]),
   },
   (t) => [
     index("questions_syllabus").on(t.syllabusId, t.verifyStatus),

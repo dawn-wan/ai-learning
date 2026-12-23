@@ -7,7 +7,7 @@ import { enqueueJob } from "@/features/jobs/service";
 import { generateQuestions } from "@/features/questions/pipeline";
 import type { SessionItem } from "@/features/practice/types";
 import { loadSyllabus } from "@/features/syllabus/service";
-import { AppError } from "@/lib/errors";
+import { AppError, notFound } from "@/lib/errors";
 import { mapLimit } from "@/lib/map-limit";
 import type { JobContext } from "@/worker/types";
 import { getBlueprint, type Blueprint } from "./blueprints";
@@ -196,13 +196,17 @@ export async function prepareExam({ userId, input, report }: JobContext<"exam_pr
 
 /** 放弃还没开始的卷子。已经开始的只能交卷。 */
 export async function discardExam(userId: string, id: string) {
+  const own = and(
+    eq(practiceSessions.id, id),
+    eq(practiceSessions.userId, userId),
+    eq(practiceSessions.mode, "exam"),
+  );
+  if (!(await getDb().$count(practiceSessions, own))) throw notFound("考试");
   const rows = await getDb()
     .delete(practiceSessions)
     .where(
       and(
-        eq(practiceSessions.id, id),
-        eq(practiceSessions.userId, userId),
-        eq(practiceSessions.mode, "exam"),
+        own,
         isNull(practiceSessions.startedAt),
         inArray(practiceSessions.status, ["preparing", "active"]),
       ),

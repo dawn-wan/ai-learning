@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { textSimilarity } from "@/core/similarity";
+import { cosine, textSimilarity } from "@/core/similarity";
 import { getDb } from "@/db";
 import { knowledgePoints, questionBatches, questionKps, questions } from "@/db/schema";
 import { describeSpec, type GoalSpec } from "@/features/goals/spec";
+import { findExcerpts } from "@/features/materials/service";
 import { loadSyllabus } from "@/features/syllabus/service";
 import { AppError, notFound } from "@/lib/errors";
 import { mapLimit } from "@/lib/map-limit";
@@ -36,18 +37,6 @@ export type GenerateRequest = {
 type Existing = { content: string; embedding: number[] | null; embeddingModelId: string | null };
 
 const digits = (s: string) => s.match(/\d+(\.\d+)?/g)?.join() ?? "";
-
-export function cosine(a: number[], b: number[]): number {
-  let dot = 0;
-  let x = 0;
-  let y = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    x += a[i] * a[i];
-    y += b[i] * b[i];
-  }
-  return x && y ? dot / Math.sqrt(x * y) : 0;
-}
 
 /** 选项排序后再拼接，避免打乱顺序影响比较。 */
 const contentOf = (q: { stem: string; options: { text: string }[] }) =>
@@ -187,6 +176,7 @@ export async function generateQuestions(
     stats.rejects.push({ stem: stem.slice(0, 500), reason: reason.slice(0, 500) });
   };
 
+  const excerpts = await findExcerpts(userId, kp.syllabusId, `${kp.name}\n${kp.description}`, 4);
   const maxScore = DEFAULT_SCORE[req.type];
   const ids: string[] = [];
   try {
@@ -207,12 +197,14 @@ export async function generateQuestions(
         existingCount: existing.length + stats.generated,
         related: [...codes].map(([code, k]) => ({ code, name: k.name })),
         variant: req.variant ?? null,
+        materials: excerpts.list,
       });
       stats.generated += drafts.length;
 
       const checked = drafts.flatMap((d) => {
         const q = checkDraft(d, req.type, maxScore);
-        if (typeof q !== "string") return [{ q, codes: d.relatedCodes }];
+        if (typeof q !== "string")
+          return [{ q, codes: d.relatedCodes, refs: excerpts.resolve(d.refs) }];
         reject("rejectedFormat", d.stem, q);
         return [];
       });
@@ -236,41 +228,46 @@ export async function generateQuestions(
         return [{ ...c, candidate }];
       });
 
-      await mapLimit(fresh, SOLVE_CONCURRENCY, async ({ q, codes: relatedCodes, candidate }) => {
-        const { status, reason } = await verifyQuestion(userId, req.type, q);
-        if (!status) return reject("rejectedAnswer", q.stem, reason);
-        const secondary = [...new Set(relatedCodes)].flatMap((c) => codes.get(c)?.id ?? []);
-        const id = await db.transaction(async (tx) => {
-          const [row] = await tx
-            .insert(questions)
-            .values({
-              userId,
-              syllabusId: kp.syllabusId,
-              type: req.type,
-              ...q,
-              maxScore,
-              difficulty: req.difficulty,
-              verifyStatus: status,
-              variantOf: req.variant?.questionId,
-              variantLevel: req.variant?.level,
-              embedding: candidate.embedding,
-              embeddingModelId: candidate.embeddingModelId,
-              promptVersion: questionGenerate.version,
-            })
-            .returning({ id: questions.id });
-          await tx.insert(questionKps).values([
-            { questionId: row.id, kpId: kp.id, isPrimary: true },
-            ...secondary.slice(0, 3).map((kpId) => ({
-              questionId: row.id,
-              kpId,
-              isPrimary: false,
-            })),
-          ]);
-          return row.id;
-        });
-        stats[status]++;
-        ids.push(id);
-      });
+      await mapLimit(
+        fresh,
+        SOLVE_CONCURRENCY,
+        async ({ q, codes: relatedCodes, refs, candidate }) => {
+          const { status, reason } = await verifyQuestion(userId, req.type, q);
+          if (!status) return reject("rejectedAnswer", q.stem, reason);
+          const secondary = [...new Set(relatedCodes)].flatMap((c) => codes.get(c)?.id ?? []);
+          const id = await db.transaction(async (tx) => {
+            const [row] = await tx
+              .insert(questions)
+              .values({
+                userId,
+                syllabusId: kp.syllabusId,
+                type: req.type,
+                ...q,
+                maxScore,
+                difficulty: req.difficulty,
+                verifyStatus: status,
+                variantOf: req.variant?.questionId,
+                variantLevel: req.variant?.level,
+                embedding: candidate.embedding,
+                embeddingModelId: candidate.embeddingModelId,
+                promptVersion: questionGenerate.version,
+                refs,
+              })
+              .returning({ id: questions.id });
+            await tx.insert(questionKps).values([
+              { questionId: row.id, kpId: kp.id, isPrimary: true },
+              ...secondary.slice(0, 3).map((kpId) => ({
+                questionId: row.id,
+                kpId,
+                isPrimary: false,
+              })),
+            ]);
+            return row.id;
+          });
+          stats[status]++;
+          ids.push(id);
+        },
+      );
       await saveStats();
       await onProgress?.(ids.length);
     }

@@ -14,6 +14,7 @@ const input = (type: QuestionType): GenerateInput => ({
   existingCount: 4,
   related: [],
   variant: null,
+  materials: [],
 });
 const draft = (type: QuestionType) =>
   questionGenerate.schema.parse(questionGenerate.mock(input(type))).questions[0];

@@ -2,6 +2,7 @@
 
 import { MathMarkdown } from "@/components/math-markdown";
 import { cn, Field, Input, Textarea } from "@/components/ui";
+import { PhotoAnswer } from "@/features/photos/photo-answer";
 import type { PracticeQuestion } from "./service";
 import type { StudentAnswer } from "./types";
 
@@ -12,6 +13,7 @@ export function AnswerInput({
   onChange,
   disabled,
   note = "草稿自动保存在本机",
+  photo = false,
 }: {
   question: Pick<PracticeQuestion, "id" | "type" | "options" | "blankCount">;
   value: StudentAnswer | null;
@@ -19,6 +21,8 @@ export function AnswerInput({
   disabled: boolean;
   /** 长作答下面的保存说明 */
   note?: string;
+  /** 是否安装了拍照识别 */
+  photo?: boolean;
 }) {
   if (q.type === "single" || q.type === "multiple") {
     const keys = value?.kind === "choice" ? value.keys : [];
@@ -101,14 +105,26 @@ export function AnswerInput({
   }
   const text = value?.kind === "text" ? value.text : "";
   return (
-    <Field label="你的解答" hint={`${text.length} 字，可以用 $x^2$ 写公式；${note}`}>
-      <Textarea
-        className="min-h-48"
-        value={text}
-        disabled={disabled}
-        onChange={(e) => onChange({ kind: "text", text: e.target.value })}
-      />
-    </Field>
+    <>
+      {photo && !disabled && (
+        <PhotoAnswer
+          key={q.id}
+          questionId={q.id}
+          disabled={disabled}
+          onConfirm={(t) =>
+            onChange({ kind: "text", text: text.trim() ? `${text.trimEnd()}\n${t}` : t })
+          }
+        />
+      )}
+      <Field label="你的解答" hint={`${text.length} 字，可以用 $x^2$ 写公式；${note}`}>
+        <Textarea
+          className="min-h-48"
+          value={text}
+          disabled={disabled}
+          onChange={(e) => onChange({ kind: "text", text: e.target.value })}
+        />
+      </Field>
+    </>
   );
 }
 

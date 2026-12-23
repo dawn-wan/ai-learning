@@ -47,3 +47,6 @@ next-env.d.ts
 
 # 评测结果
 /evals/results/
+
+# 识别模型（npm run ocr:install）
+/models/

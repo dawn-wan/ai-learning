@@ -300,6 +300,7 @@ export async function getSession(userId: string, id: string) {
                   answer: q.answer,
                   steps: q.steps,
                   rubric: q.rubric,
+                  refs: q.refs,
                 },
               }
             : null,
@@ -374,6 +375,9 @@ export async function submitAnswer(
   if (answer.kind !== "giveup" && answer.kind !== ANSWER_KIND[question.type]) {
     throw new AppError("作答格式和题型不符");
   }
+  // 批改可能要问模型，已经交过的题不再批改
+  const done = and(eq(attempts.sessionId, sessionId), eq(attempts.questionId, question.id));
+  if (await db.$count(attempts, done)) return;
   const byModel = isSubjective(question.type) && answer.kind === "text";
   // 先批改再写入：填空可能要问模型，失败时不留下半条记录
   const grade = byModel ? null : await gradeObjective(userId, question, answer);

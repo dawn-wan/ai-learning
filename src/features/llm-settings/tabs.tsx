@@ -7,6 +7,7 @@ import { cn } from "@/components/ui";
 const tabs = [
   { href: "/settings/models", label: "模型" },
   { href: "/settings/usage", label: "用量和预算" },
+  { href: "/settings/account", label: "账号" },
 ];
 
 export function SettingsTabs() {

@@ -5,6 +5,7 @@ import { knowledgePoints, lessonKps, lessons } from "@/db/schema";
 import { getGoal } from "@/features/goals/service";
 import { describeSpec } from "@/features/goals/spec";
 import { enqueueJob } from "@/features/jobs/service";
+import { findExcerpts } from "@/features/materials/service";
 import { AppError, notFound } from "@/lib/errors";
 import { newId } from "@/lib/id";
 import { getBudgetStatus } from "@/llm/budget";
@@ -47,7 +48,8 @@ export function listLessons(goalId: string) {
       sort: lessons.sort,
       estMinutes: lessons.estMinutes,
       completedAt: lessons.completedAt,
-      moduleId: sql<string>`(select kp.parent_id from lesson_kps lk join knowledge_points kp on kp.id = lk.kp_id where lk.lesson_id = ${lessons.id} limit 1)`,
+      // 单表查询的字段里，${lessons.id} 会变成不带表名的 "id"，在子查询里指向别的表，所以写成 ${lessons}.id
+      moduleId: sql<string>`(select kp.parent_id from lesson_kps lk join knowledge_points kp on kp.id = lk.kp_id where lk.lesson_id = ${lessons}.id limit 1)`,
     })
     .from(lessons)
     .where(eq(lessons.goalId, goalId))
@@ -87,6 +89,12 @@ export async function generateLesson({ userId, input, report }: JobContext<"less
     .innerJoin(knowledgePoints, eq(lessonKps.kpId, knowledgePoints.id))
     .where(and(eq(lessons.goalId, goal.id), isNotNull(lessons.completedAt)))
     .limit(80);
+  const excerpts = await findExcerpts(
+    userId,
+    goal.syllabusId,
+    lesson.kps.map((k) => `${k.name}\n${k.description}`).join("\n"),
+    6,
+  );
   const r = await runTask(userId, lessonWrite, {
     spec: describeSpec(goal.spec),
     points: lesson.kps.map(({ name, description, requirement }) => ({
@@ -95,8 +103,14 @@ export async function generateLesson({ userId, input, report }: JobContext<"less
       requirement,
     })),
     learned: learned.map((l) => l.name),
+    materials: excerpts.list,
   });
-  const blocks: LessonBlock[] = r.blocks.map((b) => ({ ...b, id: newId(), history: [] }));
+  const blocks: LessonBlock[] = r.blocks.map((b) => ({
+    ...b,
+    refs: excerpts.resolve(b.refs),
+    id: newId(),
+    history: [],
+  }));
   await getDb()
     .update(lessons)
     .set({ title: r.title, blocks, status: "ready", promptVersion: lessonWrite.version })

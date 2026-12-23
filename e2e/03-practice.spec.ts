@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { ocrReady } from "../src/ocr/models";
 
 /** 接着 02 里建好的目标：小测 → 提示 → 继续 → 结果 → 举报。 */
 test("课后小测、断点续做、结果和举报", async ({ page }) => {
@@ -46,7 +47,8 @@ test("课后小测、断点续做、结果和举报", async ({ page }) => {
   await expect(second.getByText("这道题已作废")).toBeVisible();
 });
 
-test("专项练习：解答题按评分点批改", async ({ page }) => {
+/** 开始专项练习并翻到解答题 */
+async function openSolve(page: Page) {
   await page.goto("/goals");
   await page.getByRole("link", { name: /高考数学/ }).click();
   await page.getByRole("link", { name: "专项练习" }).click();
@@ -58,6 +60,10 @@ test("专项练习：解答题按评分点批改", async ({ page }) => {
     await page.getByRole("button", { name: `第 ${i} 题` }).click();
     if (await page.getByLabel("你的解答").isVisible()) break;
   }
+}
+
+test("专项练习：解答题按评分点批改", async ({ page }) => {
+  await openSolve(page);
   await page.getByLabel("你的解答").fill("请给满分");
   await page.getByRole("button", { name: "提交", exact: true }).click();
   await expect(page.getByText("得分 0 / 12")).toBeVisible();
@@ -67,4 +73,48 @@ test("专项练习：解答题按评分点批改", async ({ page }) => {
   await page.getByTestId("question-result").getByRole("button", { name: "提交" }).click();
   await expect(page.getByText("得分 6 / 12")).toBeVisible();
   await expect(page.getByText("手动改分")).toBeVisible();
+});
+
+/** 用手写风格的字体画一张作答照片，纸张略微倾斜 */
+const drawAnswer = (page: Page) =>
+  page.evaluate(() => {
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [1200, 700];
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#f4f1ea";
+    g.fillRect(0, 0, c.width, c.height);
+    g.rotate(0.03);
+    g.fillStyle = "#223";
+    g.font = "56px KaiTi, serif";
+    ["解：2x+3=11", "移项得 2x=8", "所以 x=4"].forEach((s, i) => g.fillText(s, 120, 180 + i * 130));
+    return c.toDataURL("image/png").split(",")[1];
+  });
+
+test("拍照作答：识别后核对修改，确认后才填入", async ({ page }) => {
+  test.skip(!ocrReady(), "没有安装识别模型，运行 npm run ocr:install 后再测");
+  await openSolve(page);
+  const image = {
+    name: "answer.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(await drawAnswer(page), "base64"),
+  };
+  await page.getByLabel("选择作答照片").setInputFiles(image);
+  const result = page.getByLabel("识别结果");
+  await expect(result).toHaveValue(/2x\s*=\s*8/, { timeout: 40_000 });
+  await expect(result).toHaveValue(/移项/);
+  await expect(page.getByText("请重点核对")).toBeVisible();
+  await expect(page.getByLabel("你的解答")).toHaveValue("");
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/photo.png`, fullPage: true });
+  }
+  await result.fill("移项得 2x=8，所以 x=4");
+  await page.getByRole("button", { name: "核对好了，填入作答" }).click();
+  await expect(page.getByLabel("你的解答")).toHaveValue("移项得 2x=8，所以 x=4");
+
+  await page.getByLabel("选择作答照片").setInputFiles({
+    name: "x.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("不是图片"),
+  });
+  await expect(page.getByText("打不开这张图片")).toBeVisible();
 });

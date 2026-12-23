@@ -4,6 +4,7 @@ import { PracticeView } from "@/features/practice/practice-view";
 import { getSession, openExamId } from "@/features/practice/service";
 import { getCurrentUserId } from "@/lib/current-user";
 import { orNotFound } from "@/lib/page";
+import { ocrReady } from "@/ocr/models";
 
 export const metadata: Metadata = { title: "练习" };
 
@@ -14,5 +15,5 @@ export default async function PracticePage({ params }: PageProps<"/practice/[id]
   if (examId) redirect(`/exams/${examId}`);
   const session = await orNotFound(getSession(userId, id));
   if (session.status === "submitted") redirect(`/practice/${id}/result`);
-  return <PracticeView initial={session} />;
+  return <PracticeView initial={session} photo={ocrReady()} />;
 }

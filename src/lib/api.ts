@@ -1,22 +1,55 @@
 import { z } from "zod";
-import { getCurrentUserId } from "./current-user";
+import type { CurrentUser } from "@/features/auth/service";
+import { getCurrentUser } from "./current-user";
+import { appUrl } from "./env";
 import { AppError } from "./errors";
+import { rateLimit } from "./rate-limit";
 
 z.config(z.locales.zhCN());
 
-type Ctx<B, P> = { userId: string; body: B; params: P; req: Request };
+type Handler<P> = (req: Request, ctx: { params: Promise<P> }) => Promise<Response>;
+type PublicCtx<B, P> = { body: B; params: P; req: Request };
+type Ctx<B, P> = PublicCtx<B, P> & { userId: string };
+
+const MINUTE = 60_000;
+/** 每个用户每分钟的请求数 */
+export const LIMITS = { all: 600, model: 40 };
 
 /**
- * 接口统一外壳：校验来源、校验入参、取当前用户、把错误转成可读的 JSON。
- * 服务没有登录，只监听本机，因此必须拦住其他网站借浏览器发来的请求。
+ * 接口统一外壳：校验来源和登录、限流、校验入参、把错误转成可读的 JSON。
+ * 会调用模型的接口加 model: true，限制更严。
  */
 export function api<P = Record<string, never>, S extends z.ZodType = z.ZodUndefined>(
   schema: S | null,
   fn: (ctx: Ctx<z.infer<S>, P>) => Promise<unknown>,
-) {
-  return async (req: Request, ctx: { params: Promise<P> }): Promise<Response> => {
+  opts: { model?: boolean } = {},
+): Handler<P> {
+  return handle(schema, true, opts, (ctx, user) => fn({ ...ctx, userId: user!.id }));
+}
+
+/** 不需要登录的接口，只用于登录、注册和退出。 */
+export function publicApi<S extends z.ZodType = z.ZodUndefined>(
+  schema: S | null,
+  fn: (ctx: PublicCtx<z.infer<S>, Record<string, never>>) => Promise<unknown>,
+): Handler<Record<string, never>> {
+  return handle(schema, false, {}, fn);
+}
+
+function handle<P, S extends z.ZodType>(
+  schema: S | null,
+  needLogin: boolean,
+  opts: { model?: boolean },
+  fn: (ctx: PublicCtx<z.infer<S>, P>, user: CurrentUser | null) => Promise<unknown>,
+): Handler<P> {
+  return async (req, ctx) => {
     try {
-      assertLocalRequest(req);
+      assertTrustedRequest(req);
+      const user = needLogin ? await getCurrentUser() : null;
+      if (needLogin) {
+        if (!user) throw new AppError("请先登录", 401, "unauthenticated");
+        rateLimit(`all:${user.id}`, LIMITS.all, MINUTE);
+        if (opts.model) rateLimit(`model:${user.id}`, LIMITS.model, MINUTE);
+      }
       let body: unknown;
       if (schema) {
         const parsed = schema.safeParse(await req.json().catch(() => null));
@@ -29,17 +62,15 @@ export function api<P = Record<string, never>, S extends z.ZodType = z.ZodUndefi
         }
         body = parsed.data;
       }
-      const userId = await getCurrentUserId();
-      const result = await fn({
-        userId,
-        body: body as z.infer<S>,
-        params: await ctx.params,
-        req,
-      });
+      const result = await fn({ body: body as z.infer<S>, params: await ctx.params, req }, user);
       return result instanceof Response ? result : Response.json(result ?? { ok: true });
     } catch (e) {
       if (e instanceof AppError) {
         return Response.json({ error: e.message, code: e.code }, { status: e.status });
+      }
+      // 地址里的 id 不是合法 UUID
+      if ((e as { cause?: { code?: string } }).cause?.code === "22P02") {
+        return Response.json({ error: "内容不存在", code: "not_found" }, { status: 404 });
       }
       console.error(e);
       return Response.json({ error: "服务器内部错误，请查看终端日志" }, { status: 500 });
@@ -47,13 +78,20 @@ export function api<P = Record<string, never>, S extends z.ZodType = z.ZodUndefi
   };
 }
 
-export function assertLocalRequest(req: Request) {
-  const host = req.headers.get("host") ?? "";
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) {
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
+export function assertLocalHost(req: Request) {
+  if (!LOCAL_HOST.test(req.headers.get("host") ?? "")) {
     throw new AppError("只允许从本机访问", 403, "forbidden");
   }
+}
+
+/** 只接受本机和 APP_URL 的地址，并拦住其他网站借浏览器发来的请求。 */
+export function assertTrustedRequest(req: Request) {
+  const host = req.headers.get("host") ?? "";
+  if (host !== appUrl()?.host) assertLocalHost(req);
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== host) {
+  if (origin && (!URL.canParse(origin) || new URL(origin).host !== host)) {
     throw new AppError("不允许跨站请求", 403, "forbidden");
   }
 }

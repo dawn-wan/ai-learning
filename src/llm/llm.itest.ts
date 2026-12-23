@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { closeDb, getDb } from "@/db";
-import { llmCalls, llmProviders } from "@/db/schema";
+import { llmCalls, llmProviders, users } from "@/db/schema";
 import {
   addModel,
   createProvider,
@@ -129,7 +129,7 @@ afterAll(async () => {
 });
 
 async function setupUser(modelIds = ["main"], prices = { priceIn: 10, priceOut: 20 }) {
-  const userId = await createTestUser();
+  const userId = await createTestUser("admin");
   const provider = await createProvider(userId, {
     name: "本地",
     protocol: "openai",
@@ -174,7 +174,7 @@ describe("Key 安全", () => {
 
   it("别的用户改不了我的厂商", async () => {
     const { providerId } = await setupUser();
-    const other = await createTestUser();
+    const other = await createTestUser("admin");
     await expect(
       updateProvider(other, providerId, { name: "x", protocol: "openai", baseUrl, enabled: true }),
     ).rejects.toThrow("不存在");
@@ -368,7 +368,7 @@ describe("路由", () => {
   });
 
   it("没有配置模型时提示去设置", async () => {
-    const userId = await createTestUser();
+    const userId = await createTestUser("admin");
     expect(await getLlmState(userId)).toBe("none");
     await expect(runTask(userId, sum, { a: 1, b: 2 })).rejects.toThrow("设置");
   });
@@ -401,8 +401,16 @@ describe("测试连接", () => {
     expect((await getLlmSettings(userId)).models[0].capabilities.jsonMode).toBe("object");
   });
 
+  it("普通用户的请求到不了内网，即使数据库里已经存了内网地址", async () => {
+    const { userId, ids } = await setupUser();
+    await getDb().update(users).set({ role: "user" }).where(eq(users.id, userId));
+    const r = await testModel(userId, ids[0]);
+    expect(r.ok).toBe(false);
+    expect(seen).toHaveLength(0);
+  });
+
   it("连不上时给出可读的提示", async () => {
-    const userId = await createTestUser();
+    const userId = await createTestUser("admin");
     const p = await createProvider(userId, {
       name: "x",
       protocol: "openai",
@@ -425,7 +433,7 @@ describe("测试连接", () => {
 
 describe("演示模型", () => {
   it("一键启用，不需要 Key；测试可以替换回答", async () => {
-    const userId = await createTestUser();
+    const userId = await createTestUser("admin");
     await enableDemo(userId);
     await enableDemo(userId);
     expect((await getLlmSettings(userId)).providers).toHaveLength(1);

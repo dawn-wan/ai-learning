@@ -49,6 +49,7 @@ export default async function LessonPage({ params }: PageProps<"/lessons/[id]">)
           title: b.title,
           content: b.content,
           steps: b.steps,
+          refs: b.refs,
           canRestore: b.history.length > 0,
         }))}
         quizzes={quizzes}

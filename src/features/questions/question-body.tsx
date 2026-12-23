@@ -1,5 +1,7 @@
 import { MathMarkdown } from "@/components/math-markdown";
 import { Badge, cn } from "@/components/ui";
+import { Refs } from "@/features/materials/refs";
+import type { MaterialRef } from "@/features/materials/types";
 import { answerText } from "./rules";
 import { BLANK, type QuestionAnswer, type QuestionOption, type RubricItem } from "./types";
 
@@ -20,12 +22,14 @@ export function Solution({
   answer,
   steps,
   rubric,
+  refs,
   chosen = [],
 }: {
   options: QuestionOption[];
   answer: QuestionAnswer;
   steps: string[];
   rubric: RubricItem[];
+  refs?: MaterialRef[];
   /** 学生选的选项 */
   chosen?: string[];
 }) {
@@ -95,6 +99,7 @@ export function Solution({
           </ul>
         </div>
       )}
+      <Refs refs={refs} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { llmModels, llmProviders, llmRoutes, type RouteParams } from "@/db/schema";
+import { llmModels, llmProviders, llmRoutes, users, type RouteParams } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
 import type { ResolvedModel } from "./adapters/types";
 import { LlmError } from "./errors";
@@ -9,14 +9,15 @@ import { TASKS, type TaskName } from "./task";
 export async function loadModels(userId: string, ids: string[]): Promise<ResolvedModel[]> {
   if (!ids.length) return [];
   const rows = await getDb()
-    .select({ m: llmModels, p: llmProviders })
+    .select({ m: llmModels, p: llmProviders, role: users.role })
     .from(llmModels)
     .innerJoin(llmProviders, eq(llmModels.providerId, llmProviders.id))
+    .innerJoin(users, eq(llmModels.userId, users.id))
     .where(
       and(eq(llmModels.userId, userId), inArray(llmModels.id, ids), eq(llmProviders.enabled, true)),
     );
   const byId = new Map(
-    rows.map(({ m, p }) => [
+    rows.map(({ m, p, role }) => [
       m.id,
       {
         id: m.id,
@@ -24,6 +25,7 @@ export async function loadModels(userId: string, ids: string[]): Promise<Resolve
         providerName: p.name,
         protocol: p.protocol,
         baseUrl: p.baseUrl,
+        publicOnly: role !== "admin",
         apiKey: p.apiKeyEnc ? decrypt(p.apiKeyEnc) : null,
         capabilities: m.capabilities,
         priceIn: m.priceIn,

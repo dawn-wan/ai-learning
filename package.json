@@ -20,6 +20,8 @@
     "db:reset": "docker compose down -v && npm run db:up && npm run db:migrate",
     "worker": "tsx --env-file=.env src/worker/main.ts",
     "test:e2e": "next build && playwright test",
+    "auth:reset": "tsx --env-file=.env scripts/auth-reset.ts",
+    "ocr:install": "tsx scripts/ocr-install.ts",
     "eval": "tsx --env-file=.env evals/run.ts"
   },
   "dependencies": {
@@ -33,8 +35,11 @@
     "lucide-react": "^1.95.0",
     "mermaid": "^13.0.0",
     "next": "16.5.3",
+    "onnxruntime-node": "1.31.1",
+    "parse5": "8.1.1",
     "pg": "^8.23.1",
     "pg-boss": "^12.43.0",
+    "ppu-paddle-ocr": "6.12.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
@@ -42,6 +47,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "ts-fsrs": "^6.0.1",
+    "unpdf": "3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

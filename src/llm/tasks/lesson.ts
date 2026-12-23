@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { BlockType, RewriteMode } from "@/features/lessons/blocks";
-import { dataBlock, defineTask } from "../task";
+import { dataBlock, defineTask, materialBlock, REFS_RULE } from "../task";
 
 const blockContent = {
   title: z.string(),
@@ -11,7 +11,7 @@ const blockContent = {
 export const lessonWrite = defineTask({
   name: "lesson_write",
   task: "lesson_write",
-  version: 1,
+  version: 2,
   timeoutMs: 240_000,
   schema: z.object({
     title: z.string().min(1),
@@ -20,6 +20,7 @@ export const lessonWrite = defineTask({
         z.object({
           type: z.enum(["text", "key_point", "example", "pitfall", "diagram", "code"]),
           ...blockContent,
+          refs: z.array(z.string()),
         }),
       )
       .min(4)
@@ -38,53 +39,58 @@ export const lessonWrite = defineTask({
 - 除 example 外，steps 给空数组。没有标题时 title 填 ""。
 - 按学生的当前水平讲，用到的前置知识如果不在「已学过」里，先用一句话解释。
 - 定义、公式和计算必须正确，例题写完后自己验算一遍。不确定的内容不要写。
-- 不要出现需要看图才能做的题。`,
+- 不要出现需要看图才能做的题。
+- ${REFS_RULE}`,
   prompt: (i: {
     spec: string;
     points: { name: string; description: string; requirement: string }[];
     learned: string[];
+    materials: { code: string; source: string; content: string }[];
   }) =>
     [
       dataBlock("学习目标", i.spec),
       dataBlock("本课知识点", i.points),
       dataBlock("已学过", i.learned),
+      ...materialBlock(i.materials),
     ].join("\n"),
-  mock: ({ points }) => {
+  mock: ({ points, materials }) => {
     const name = points.map((p) => p.name).join("、");
     return {
       title: name,
-      blocks: [
-        {
-          type: "text",
-          title: "为什么要学",
-          content: `这是「${name}」的演示课程，内容是固定样例。配置真实模型后，会按你的目标和水平生成。`,
-          steps: [],
-        },
-        {
-          type: "key_point",
-          title: "移项变号",
-          content: "解方程 $ax+b=c$ 时，$x=\\frac{c-b}{a}$，其中 $a \\neq 0$。",
-          steps: [],
-        },
-        {
-          type: "example",
-          title: "例 1",
-          content: "解方程 $2x+3=11$。",
-          steps: ["移项：$2x=11-3=8$。把常数移到右边，符号要改变。", "两边同除以 2：$x=4$。"],
-        },
-        {
-          type: "diagram",
-          title: "解题步骤",
-          content: "flowchart LR\n  A[去括号] --> B[移项] --> C[合并] --> D[系数化为 1]",
-          steps: [],
-        },
-        {
-          type: "pitfall",
-          title: "移项忘记变号",
-          content: "错误：$2x=11+3$。正确：$2x=11-3$。",
-          steps: [],
-        },
-      ],
+      blocks: (
+        [
+          {
+            type: "text",
+            title: "为什么要学",
+            content: `这是「${name}」的演示课程，内容是固定样例。配置真实模型后，会按你的目标和水平生成。`,
+            steps: [],
+          },
+          {
+            type: "key_point",
+            title: "移项变号",
+            content: "解方程 $ax+b=c$ 时，$x=\\frac{c-b}{a}$，其中 $a \\neq 0$。",
+            steps: [],
+          },
+          {
+            type: "example",
+            title: "例 1",
+            content: "解方程 $2x+3=11$。",
+            steps: ["移项：$2x=11-3=8$。把常数移到右边，符号要改变。", "两边同除以 2：$x=4$。"],
+          },
+          {
+            type: "diagram",
+            title: "解题步骤",
+            content: "flowchart LR\n  A[去括号] --> B[移项] --> C[合并] --> D[系数化为 1]",
+            steps: [],
+          },
+          {
+            type: "pitfall",
+            title: "移项忘记变号",
+            content: "错误：$2x=11+3$。正确：$2x=11-3$。",
+            steps: [],
+          },
+        ] as const
+      ).map((b, i) => ({ ...b, refs: i === 0 ? materials.slice(0, 1).map((m) => m.code) : [] })),
     };
   },
 });

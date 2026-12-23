@@ -71,6 +71,27 @@
       "when": 1797951019814,
       "tag": "0009_tutor",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797988433271,
+      "tag": "0010_materials",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797988805058,
+      "tag": "0011_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797989147611,
+      "tag": "0012_auth",
+      "breakpoints": true
     }
   ]
 }

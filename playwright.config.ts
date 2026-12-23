@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+import { AUTH_FILE } from "./e2e/demo";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -18,12 +19,14 @@ export default defineConfig({
     // 用本机已安装的 Chrome，不另外下载浏览器
     channel: "chrome",
     locale: "zh-CN",
+    // 由 00-login 登录后保存
+    storageState: AUTH_FILE,
     actionTimeout: 10_000,
     screenshot: "only-on-failure",
   },
   webServer: {
     command: "node --import tsx e2e/reset-db.ts && node scripts/dev.mjs start 3100",
-    url: "http://127.0.0.1:3100/settings/models",
+    url: "http://127.0.0.1:3100/login",
     env: { ...(process.env as Record<string, string>), DATABASE_URL: url, TEST_DATABASE_URL: url },
     reuseExistingServer: false,
     timeout: 60_000,

@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { and, asc, count, desc, eq, gte, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -11,6 +12,7 @@ import {
   users,
 } from "@/db/schema";
 import { encrypt } from "@/lib/crypto";
+import { isPublicAddress } from "@/lib/public-fetch";
 import { AppError, notFound } from "@/lib/errors";
 import { probeModel } from "@/llm/gateway";
 import { loadModels } from "@/llm/routing";
@@ -136,7 +138,24 @@ const keyColumns = (apiKey: string | undefined) =>
       ? { apiKeyEnc: null, keyLast4: null }
       : { apiKeyEnc: encrypt(apiKey), keyLast4: apiKey.length >= 12 ? apiKey.slice(-4) : "****" };
 
+/** 普通用户不能填内网地址。域名解析到内网的情况，由发请求时的检查拦住。 */
+async function assertBaseUrl(userId: string, baseUrl: string) {
+  if (!baseUrl) return;
+  const { protocol, hostname } = new URL(baseUrl);
+  if (protocol !== "https:" && protocol !== "http:") throw new AppError("接口地址必须以 http 开头");
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (
+    host !== "localhost" &&
+    !host.endsWith(".localhost") &&
+    (!isIP(host) || isPublicAddress(host))
+  )
+    return;
+  const [user] = await getDb().select({ role: users.role }).from(users).where(eq(users.id, userId));
+  if (user?.role !== "admin") throw new AppError("只有管理员可以使用本机或内网的模型服务");
+}
+
 export async function createProvider(userId: string, input: z.infer<typeof providerInput>) {
+  await assertBaseUrl(userId, input.baseUrl);
   const { apiKey, ...rest } = input;
   const [row] = await getDb()
     .insert(llmProviders)
@@ -157,6 +176,7 @@ export async function updateProvider(
     .from(llmProviders)
     .where(and(eq(llmProviders.id, id), eq(llmProviders.userId, userId)));
   if (!old) throw notFound("厂商");
+  if (rest.baseUrl !== old.baseUrl) await assertBaseUrl(userId, rest.baseUrl);
   // 换了地址却沿用旧 Key，等于把 Key 发给新地址，要求重新填写
   if (old.apiKeyEnc && apiKey === undefined && old.baseUrl !== rest.baseUrl) {
     throw new AppError("修改接口地址时，需要重新填写 Key");
@@ -168,9 +188,11 @@ export async function updateProvider(
 }
 
 export async function deleteProvider(userId: string, id: string) {
-  await getDb()
+  const rows = await getDb()
     .delete(llmProviders)
-    .where(and(eq(llmProviders.id, id), eq(llmProviders.userId, userId)));
+    .where(and(eq(llmProviders.id, id), eq(llmProviders.userId, userId)))
+    .returning({ id: llmProviders.id });
+  if (!rows.length) throw notFound("厂商");
 }
 
 export async function addModel(
@@ -212,9 +234,11 @@ export async function updateModel(userId: string, id: string, input: z.infer<typ
 }
 
 export async function deleteModel(userId: string, id: string) {
-  await getDb()
+  const rows = await getDb()
     .delete(llmModels)
-    .where(and(eq(llmModels.id, id), eq(llmModels.userId, userId)));
+    .where(and(eq(llmModels.id, id), eq(llmModels.userId, userId)))
+    .returning({ id: llmModels.id });
+  if (!rows.length) throw notFound("模型");
 }
 
 export async function testModel(userId: string, id: string) {

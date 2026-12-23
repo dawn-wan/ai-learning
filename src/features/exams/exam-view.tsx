@@ -14,13 +14,13 @@ import { clock, useCountdown } from "./use-countdown";
 import { useDrafts, type SaveState } from "./use-drafts";
 
 /** 考试页：准备卷子 → 考前说明 → 作答。交卷后转到报告。 */
-export function ExamView({ initial }: { initial: ExamState }) {
+export function ExamView({ initial, photo }: { initial: ExamState; photo: boolean }) {
   const router = useRouter();
   const [exam, setExam] = useState(initial);
   const { run, busy, error } = useAction();
   const url = `/api/exams/${exam.id}`;
 
-  if (exam.status === "running") return <Paper exam={exam} />;
+  if (exam.status === "running") return <Paper exam={exam} photo={photo} />;
   return (
     <>
       <PageHeader title={exam.title} description="模拟考试" />
@@ -100,7 +100,7 @@ const SAVE_TEXT: Record<SaveState, string> = {
 /** 剩余时间少于这个值时提醒 */
 const HURRY_MS = 5 * 60_000;
 
-function Paper({ exam }: { exam: ExamState }) {
+function Paper({ exam, photo }: { exam: ExamState; photo: boolean }) {
   const router = useRouter();
   const { questions } = exam;
   const url = `/api/exams/${exam.id}`;
@@ -265,6 +265,7 @@ function Paper({ exam }: { exam: ExamState }) {
           question={q}
           value={drafts[q.id]?.answer ?? null}
           disabled={locked}
+          photo={photo}
           note="作答自动保存"
           onChange={(v) => update(q.id, (d) => ({ ...d, answer: isAnswered(v) ? v : null }))}
         />

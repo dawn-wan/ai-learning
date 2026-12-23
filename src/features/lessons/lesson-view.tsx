@@ -8,11 +8,18 @@ import { MathMarkdown } from "@/components/math-markdown";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { Badge, Button, ButtonLink, cn, Loading, Notice } from "@/components/ui";
 import { useAction } from "@/components/use-action";
+import { Refs } from "@/features/materials/refs";
+import type { MaterialRef } from "@/features/materials/types";
 import { TutorButton } from "@/features/tutor/tutor-panel";
 import { call, errorText } from "@/lib/client";
 import { BLOCK_TYPES, REWRITE_MODES, type BlockContent, type BlockType } from "./blocks";
 
-export type ViewBlock = BlockContent & { id: string; type: BlockType; canRestore: boolean };
+export type ViewBlock = BlockContent & {
+  id: string;
+  type: BlockType;
+  canRestore: boolean;
+  refs?: MaterialRef[];
+};
 export type Quiz = { id: string; status: string; score: number; total: number };
 
 export function LessonView({
@@ -145,6 +152,7 @@ function BlockView({ lessonId, block }: { lessonId: string; block: ViewBlock }) 
         <MathMarkdown>{block.content}</MathMarkdown>
       )}
       {block.steps.length > 0 && <Steps steps={block.steps} />}
+      <Refs refs={block.refs} />
       {jobId ? (
         <div className="mt-4">
           <JobProgress

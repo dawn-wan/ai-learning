@@ -187,6 +187,10 @@ describe("图谱编辑", () => {
     const { userId, goal, syllabusId } = await builtGoal();
     let s = await loadSyllabus(syllabusId);
     const lessonsBefore = await listLessons(goal.id);
+    // 目标页按模块列出课程
+    expect(new Set(lessonsBefore.map((l) => l.moduleId))).toEqual(
+      new Set(s.modules.map((m) => m.id)),
+    );
     const base = { description: "", requirement: "", importance: 3, estMinutes: 40 };
 
     const added = await createPoint(userId, syllabusId, {

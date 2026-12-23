@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toLogin } from "@/lib/client";
 import type { ExamDraft } from "./types";
 
 type Drafts = Record<string, ExamDraft>;
@@ -65,6 +66,11 @@ export function useDrafts(examId: string, initial: Drafts, onOver: () => void) {
         }
         persist();
         if (status === 409) return over.current();
+      }
+      // 登录过期：答案已经存在本机，登录回来后会继续保存
+      if (status === 401) {
+        persist();
+        return toLogin();
       }
       const left = Object.keys(pending.current).length > 0;
       setState(status !== 200 ? "offline" : left ? "saving" : "saved");

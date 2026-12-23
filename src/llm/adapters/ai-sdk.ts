@@ -2,23 +2,29 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, generateText, NoObjectGeneratedError, Output, streamText } from "ai";
+import { publicFetch } from "@/lib/public-fetch";
 import type { GenerateRequest, GenerateResult, ResolvedModel, TextStream } from "./types";
 
 // 只支持 json_object 的模型会触发「不支持结构约束」的提示，网关已自行校验，不需要它
 (globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
 
+const connection = (m: ResolvedModel) => ({
+  apiKey: m.apiKey ?? undefined,
+  baseURL: m.baseUrl || undefined,
+  fetch: m.publicOnly ? publicFetch : undefined,
+});
+
 function languageModel(m: ResolvedModel) {
-  const apiKey = m.apiKey ?? undefined;
-  const baseURL = m.baseUrl || undefined;
+  const options = connection(m);
   switch (m.protocol) {
     case "anthropic":
-      return createAnthropic({ apiKey, baseURL })(m.modelId);
+      return createAnthropic(options)(m.modelId);
     case "google":
-      return createGoogle({ apiKey, baseURL })(m.modelId);
+      return createGoogle(options)(m.modelId);
     default:
       return createOpenAICompatible({
+        ...options,
         name: "custom",
-        apiKey,
         baseURL: m.baseUrl,
         // 流式返回时也要带上用量，否则没法统计费用
         includeUsage: true,
@@ -90,14 +96,13 @@ export async function* streamWithSdk(req: GenerateRequest, signal?: AbortSignal)
 }
 
 export async function embedWithSdk(m: ResolvedModel, values: string[], timeoutMs: number) {
-  const apiKey = m.apiKey ?? undefined;
-  const baseURL = m.baseUrl || undefined;
+  const options = connection(m);
   const model =
     m.protocol === "google"
-      ? createGoogle({ apiKey, baseURL }).embeddingModel(m.modelId)
+      ? createGoogle(options).embeddingModel(m.modelId)
       : createOpenAICompatible({
+          ...options,
           name: "custom",
-          apiKey,
           baseURL: m.baseUrl,
         }).embeddingModel(m.modelId);
   const r = await embedMany({

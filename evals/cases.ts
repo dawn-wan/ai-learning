@@ -292,6 +292,7 @@ const generate = GENERATE.map(([name, requirement, type, difficulty]): EvalCase 
       point: { name, module: "", description: "", requirement },
       ...{ type, difficulty, count: 1, maxScore, avoid: [], existingCount: 0, related: [] },
       variant: null,
+      materials: [],
     });
     const q = checkDraft(questions[0], type, maxScore);
     if (typeof q === "string") return `规则检查：${q}`;

@@ -11,10 +11,12 @@ type Job = Awaited<ReturnType<typeof getJob>>;
 export function JobProgress({
   jobId,
   label,
+  note = "可以离开这个页面，任务会在后台继续。",
   onDone,
 }: {
   jobId: string;
   label: string;
+  note?: string;
   onDone: (job: Job) => void;
 }) {
   const [job, setJob] = useState<Job>();
@@ -83,7 +85,7 @@ export function JobProgress({
         {error ||
           (job?.stalled
             ? "等待时间偏长，请确认后台任务进程正在运行（npm run dev 会一起启动）。"
-            : "可以离开这个页面，任务会在后台继续。")}
+            : note)}
       </p>
     </div>
   );

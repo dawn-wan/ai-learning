@@ -78,6 +78,7 @@ export async function findActiveJob(userId: string, dedupeKey: string): Promise<
 }
 
 export async function retryJob(userId: string, id: string) {
+  await getJob(userId, id);
   const queue = getQueue();
   await getDb().transaction(async (tx) => {
     const rows = await tx

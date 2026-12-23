@@ -33,3 +33,16 @@ export function textSimilarity(a: string, b: string): number {
   for (const n of q.values()) total += n;
   return (2 * common) / total;
 }
+
+/** 两个向量的余弦相似度。 */
+export function cosine(a: number[], b: number[]): number {
+  let dot = 0;
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    x += a[i] * a[i];
+    y += b[i] * b[i];
+  }
+  return x && y ? dot / Math.sqrt(x * y) : 0;
+}

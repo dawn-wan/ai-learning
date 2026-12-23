@@ -5,7 +5,7 @@ import { Nav } from "@/components/nav";
 import { Notice } from "@/components/ui";
 import { TutorProvider } from "@/features/tutor/tutor-panel";
 import { getLlmState } from "@/features/llm-settings/service";
-import { getCurrentUserId } from "@/lib/current-user";
+import { getCurrentUser } from "@/lib/current-user";
 import Link from "next/link";
 
 export const metadata: Metadata = {
@@ -17,7 +17,21 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const demo = (await getLlmState(await getCurrentUserId())) === "demo";
+  const user = await getCurrentUser();
+  if (!user) {
+    // 登录、注册和设置账号。其他页面没有登录时会自己跳转
+    return (
+      <html lang="zh-CN" className="antialiased">
+        <body className="min-h-dvh">
+          <main className="mx-auto w-full max-w-sm px-4 py-16">
+            <p className="mb-6 text-center font-semibold">AI 学习平台</p>
+            {children}
+          </main>
+        </body>
+      </html>
+    );
+  }
+  const demo = (await getLlmState(user.id)) === "demo";
   return (
     <html lang="zh-CN" className="antialiased">
       <body className="min-h-dvh md:flex">

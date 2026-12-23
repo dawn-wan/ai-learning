@@ -1,10 +1,11 @@
-import { dataBlock, defineChat } from "../task";
+import { dataBlock, defineChat, materialBlock } from "../task";
 
 export type TutorInput = {
   spec: string;
   points: { name: string; mastery: string }[];
   /** 学生点了「问这一段」时的那一段 */
   focus: string;
+  materials: { code: string; source: string; content: string }[];
   lesson: { title: string; content: string } | null;
   question: {
     /** 还没提交：只能引导，不能给答案 */
@@ -33,7 +34,7 @@ const CLOSED_RULES = `- 学生卡住时，先弄清楚卡在哪里，再给一�
 export const tutorChat = defineChat<TutorInput>({
   name: "tutor_chat",
   task: "tutor_chat",
-  version: 1,
+  version: 2,
   timeoutMs: 120_000,
   instructions: (i) =>
     [
@@ -42,6 +43,7 @@ export const tutorChat = defineChat<TutorInput>({
 - 问概念、定义、符号的意思时，直接讲明白，可以举一个小例子。
 - 简短，一般不超过 200 字。公式用 LaTeX，行内用 $...$，独立成行用 $$...$$。
 - 计算和结论先核对再说；拿不准的直接说拿不准，不要编。
+- 用到「参考资料」时，在句末写上来源，例如（《讲义》第 3 页），不要写编号；资料里没有的不要说成来自资料。
 - 和学习无关的要求，用一句话带回到正在学的内容。`,
       i.question?.open ? OPEN_RULES : CLOSED_RULES,
       dataBlock("学习目标", i.spec),
@@ -64,6 +66,7 @@ export const tutorChat = defineChat<TutorInput>({
             ...(i.question.analysis ? [dataBlock("错因分析", i.question.analysis)] : []),
           ]
         : []),
+      ...materialBlock(i.materials),
       ...(i.focus ? [dataBlock("学生现在问的是这一段", i.focus)] : []),
     ].join("\n\n"),
   mock: (i) =>

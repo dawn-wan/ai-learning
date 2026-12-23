@@ -2,6 +2,7 @@ import { and, eq, lt } from "drizzle-orm";
 import { retrievability } from "@/core/review";
 import { getDb } from "@/db";
 import { goals, knowledgePoints, mistakes, reviewCards, users } from "@/db/schema";
+import { getGoal } from "@/features/goals/service";
 import { getMistake, trainingBase, unusedVariants } from "@/features/mistakes/service";
 import { pickFromBank } from "@/features/practice/select";
 import { createSession } from "@/features/practice/service";
@@ -71,6 +72,7 @@ const MAX_REVIEW = 20;
 
 /** 开始复习。知识点换一道没做过的题，错题用变式题，避免背答案。 */
 export async function startReview(userId: string, goalId: string, cardIds?: string[]) {
+  await getGoal(userId, goalId);
   const due = (await dueCards(userId, goalId))
     .filter((c) => !cardIds || cardIds.includes(c.id))
     .slice(0, MAX_REVIEW);

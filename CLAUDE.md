@@ -20,10 +20,15 @@
    模考没交卷前，作答只存在 `practice_sessions.drafts`，不能通过练习的接口读到题目答案。
 5. **改提示词要升 `version`**，并用 `npm run eval -- 任务名` 比较前后合格率（会产生费用，先征得用户同意）。
 
+6. **接口都用 `api()`**，会调用模型的加 `{ model: true }`；按 id 查询必须带 `userId`，别人的数据返回 404。新增接口要在 `src/app/isolation.itest.ts` 登记。
+7. **用户填的网址只能用 `src/lib/public-fetch.ts` 访问**。
+8. **`src/ocr/engine.ts` 只能被 worker 引用**，被网页端引用会构建失败。
+9. **查询字段里写子查询时用 `${表}.id`**，不要用 `${表.id}`：单表查询会去掉表名，`id` 会指向子查询里的表，而且不报错。
+
 ## 测试
 
 - `*.test.ts` 单测；`*.itest.ts` 集成测试，用独立的测试库，需要 `npm run db:up`。
-- `e2e/` 按 01 → 08 顺序共用一份数据，不能单独跑后面的文件。
+- `e2e/` 按 00 → 10 顺序共用一份数据，不能单独跑后面的文件。
 - 测试一律用演示模型或 `setMock`，不调用真实模型。
 
 ## 环境
@@ -31,7 +36,7 @@
 - Node 版本见 `.nvmrc`。本机全局是 v16，不要执行 `nvm use`（会影响其他项目）。
   - PowerShell：`. .\scripts\use-node.ps1`
   - Git Bash：`export PATH="$(cygpath "$NVM_HOME")/v$(cat .nvmrc):$PATH"`
-- 加登录之前，服务只监听 `127.0.0.1`。
+- 服务只监听 `127.0.0.1`，对外访问走反向代理和 `APP_URL`。
 - 不要提交 `.env`；新增环境变量时同步更新 `.env.example`。
 
 ## Git

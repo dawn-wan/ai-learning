@@ -3,7 +3,7 @@ import { getDb } from "@/db";
 import { answerPhotos } from "@/db/schema";
 import { AppError } from "@/lib/errors";
 import { runTask } from "@/llm/gateway";
-import { photoTidy } from "@/llm/tasks/photo";
+import { photoTidy, questionTidy } from "@/llm/tasks/photo";
 import { readImage } from "@/ocr/engine";
 import type { JobContext } from "@/worker/types";
 import { findPhoto } from "./service";
@@ -26,8 +26,11 @@ export async function readPhoto({ userId, input, report }: JobContext<"photo_rea
   if (!ocr) throw new AppError("照片里没有识别到文字，请拍清楚一些，让字迹占满画面");
   await report(0.6, "整理内容");
   try {
-    const r = await runTask(userId, photoTidy, { stem, ocr });
-    if (!r.text.trim()) throw new AppError("照片里没有找到作答内容");
+    const r =
+      stem === null
+        ? await runTask(userId, questionTidy, { ocr })
+        : await runTask(userId, photoTidy, { stem, ocr });
+    if (!r.text.trim()) throw new AppError("照片里没有找到需要的内容");
     await save({ text: r.text.trim(), doubts: r.doubts.slice(0, 5) });
   } catch {
     // 模型不可用或超出预算时，识别的原文仍然可以用

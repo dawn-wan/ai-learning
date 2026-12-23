@@ -10,10 +10,11 @@ export const TASKS = {
   answer_equivalence: { label: "答案等价判断", tier: "fast" },
   grade_subjective: { label: "主观题批改", tier: "strong" },
   error_diagnose: { label: "错因分析", tier: "balanced" },
+  question_explain: { label: "解答录入的题目", tier: "strong" },
   tutor_chat: { label: "答疑", tier: "balanced" },
   blueprint_draft: { label: "考试蓝图", tier: "strong" },
   report_summary: { label: "总结报告", tier: "fast" },
-  vision_extract: { label: "整理拍照作答", tier: "strong" },
+  vision_extract: { label: "整理照片文字", tier: "strong" },
   embed: { label: "向量", tier: null },
 } as const;
 

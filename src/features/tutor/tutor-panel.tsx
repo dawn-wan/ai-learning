@@ -22,7 +22,7 @@ import type { TutorContext, TutorState } from "./service";
 
 export type TutorTarget = {
   context: TutorContext;
-  /** 课程里正在问的那一段 */
+  /** 正在问的那一段：课程的内容块，或解答的一步 */
   focus?: { blockId: string; label: string };
   /** 取正在写的作答，发送时才读，保证是最新的 */
   draft?: () => StudentAnswer | null;
@@ -31,7 +31,7 @@ export type TutorTarget = {
 };
 
 const keyOf = (c: TutorContext) =>
-  "lessonId" in c ? c.lessonId : `${c.sessionId}/${c.questionId}`;
+  "lessonId" in c ? c.lessonId : "askId" in c ? c.askId : `${c.sessionId}/${c.questionId}`;
 
 const OpenTutor = createContext<(t: TutorTarget) => void>(() => {});
 
@@ -162,9 +162,11 @@ function Panel({ target, onClose }: { target: TutorTarget; onClose: () => void }
     ? []
     : "lessonId" in context
       ? ["没看懂，换个说法", "举一个具体的例子"]
-      : state.open
-        ? ["我该从哪里入手？", "看看我写到这里有没有问题"]
-        : ["我错在哪里？", "完整讲一遍这道题"];
+      : "askId" in context
+        ? ["没看懂，换个说法", "为什么要这样做？", "还有别的解法吗？"]
+        : state.open
+          ? ["我该从哪里入手？", "看看我写到这里有没有问题"]
+          : ["我错在哪里？", "完整讲一遍这道题"];
 
   return (
     <aside
@@ -252,7 +254,7 @@ function Panel({ target, onClose }: { target: TutorTarget; onClose: () => void }
                 className="shrink-0 underline"
                 onClick={() => setFocus(undefined)}
               >
-                改为问整课
+                {"askId" in context ? "改为问整道题" : "改为问整课"}
               </button>
             </p>
           )}

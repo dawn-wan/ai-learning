@@ -3,14 +3,13 @@ import { baseColumns } from "../columns";
 import { bytea } from "./materials";
 import { questions } from "./questions";
 
-/** 拍照作答的识别过程。图片识别后立即删除，只留文字。 */
+/** 照片的识别过程：作答照片，或用户要问的题目。图片识别后立即删除，只留文字。 */
 export const answerPhotos = pgTable(
   "answer_photos",
   {
     ...baseColumns(),
-    questionId: uuid("question_id")
-      .notNull()
-      .references(() => questions.id, { onDelete: "cascade" }),
+    /** 作答照片对应的题；为空表示拍的是题目本身 */
+    questionId: uuid("question_id").references(() => questions.id, { onDelete: "cascade" }),
     file: bytea("file"),
     /** 图片识别出的原文 */
     ocrText: text("ocr_text"),

@@ -33,16 +33,36 @@ type Step =
   | { name: "reading"; url: string; id?: string; jobId?: string }
   | { name: "check"; url: string; text: string; doubts: string[] };
 
-/** 拍照作答：识别后由用户对照原图核对、修改，再填进作答框。 */
-export function PhotoAnswer({
+const TEXTS = {
+  answer: {
+    button: "拍照作答",
+    note: "写在纸上再拍照，识别成文字后由你核对。照片识别后会从服务器删除。",
+    input: "选择作答照片",
+    alt: "你拍的作答照片",
+    hint: "对照照片检查，有错就直接改。批改只看这里的文字。",
+    confirm: "核对好了，填入作答",
+  },
+  question: {
+    button: "拍照录入",
+    note: "拍一道题，识别成文字后由你核对。图形识别不了，要用文字补上图里的条件。",
+    input: "选择题目照片",
+    alt: "你拍的题目照片",
+    hint: "对照照片检查，数字和符号尤其要看。AI 只看这里的文字。",
+    confirm: "核对好了，填入题目",
+  },
+};
+
+/** 拍照录入：识别后由用户对照原图核对、修改，再填进输入框。不传 questionId 时拍的是题目。 */
+export function PhotoInput({
   questionId,
   disabled,
   onConfirm,
 }: {
-  questionId: string;
+  questionId?: string;
   disabled: boolean;
   onConfirm: (text: string) => void;
 }) {
+  const texts = TEXTS[questionId ? "answer" : "question"];
   const [step, setStep] = useState<Step>({ name: "idle" });
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -58,7 +78,7 @@ export function PhotoAnswer({
       setStep({
         ...next,
         ...(await upload<{ id: string; jobId: string }>(
-          `/api/photos?questionId=${questionId}`,
+          questionId ? `/api/photos?questionId=${questionId}` : "/api/photos",
           jpeg,
         )),
       });
@@ -84,7 +104,7 @@ export function PhotoAnswer({
         ref={input}
         type="file"
         accept="image/*"
-        aria-label="选择作答照片"
+        aria-label={texts.input}
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -101,11 +121,9 @@ export function PhotoAnswer({
             onClick={() => input.current?.click()}
           >
             <Camera size={16} aria-hidden />
-            拍照作答
+            {texts.button}
           </Button>
-          <span className="text-xs text-muted">
-            写在纸上再拍照，识别成文字后由你核对。照片识别后会从服务器删除。
-          </span>
+          <span className="text-xs text-muted">{texts.note}</span>
         </div>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
@@ -115,7 +133,7 @@ export function PhotoAnswer({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={url}
-            alt="你拍的作答照片"
+            alt={texts.alt}
             className="max-h-120 w-full rounded-lg border border-line object-contain"
           />
           {step.name === "reading" && (
@@ -142,7 +160,7 @@ export function PhotoAnswer({
           )}
           {step.name === "check" && (
             <div className="flex flex-col gap-3">
-              <Field label="识别结果" hint="对照照片检查，有错就直接改。批改只看这里的文字。">
+              <Field label="识别结果" hint={texts.hint}>
                 <Textarea
                   className="min-h-40"
                   value={step.text}
@@ -176,7 +194,7 @@ export function PhotoAnswer({
                     setStep({ name: "idle" });
                   }}
                 >
-                  核对好了，填入作答
+                  {texts.confirm}
                 </Button>
                 <Button type="button" variant="secondary" onClick={() => input.current?.click()}>
                   重新拍照

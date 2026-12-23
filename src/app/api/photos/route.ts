@@ -4,12 +4,12 @@ import { addPhoto } from "@/features/photos/service";
 import { api } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 
-/** 上传一张作答照片：POST /api/photos?questionId=… */
+/** 上传照片。带 questionId 是这道题的作答，不带是要问的题目 */
 export const POST = api(
   null,
   async ({ userId, req }) => {
-    const id = z.uuid().safeParse(new URL(req.url).searchParams.get("questionId"));
-    if (!id.success) throw new AppError("缺少题目");
+    const id = z.uuid().nullable().safeParse(new URL(req.url).searchParams.get("questionId"));
+    if (!id.success) throw new AppError("题目编号不对");
     if (Number(req.headers.get("content-length") ?? Infinity) > (MAX_PHOTO_MB + 1) * 1024 * 1024) {
       throw new AppError(`图片不能超过 ${MAX_PHOTO_MB} MB`, 413);
     }

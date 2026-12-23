@@ -18,7 +18,7 @@ export default async function ModelsPage() {
         </h2>
         <p className="text-sm text-muted">
           {ocrReady()
-            ? "照片在本机识别成文字，再由「整理拍照作答」任务的模型整理。只有文字会发给模型。"
+            ? "照片在本机识别成文字，再由「整理照片文字」任务的模型整理。只有文字会发给模型。"
             : "在项目目录运行 npm run ocr:install 下载识别模型（约 300 MB），重启后，解答题和写作题会出现「拍照作答」。"}
         </p>
       </Card>

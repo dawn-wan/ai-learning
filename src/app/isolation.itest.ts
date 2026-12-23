@@ -4,6 +4,7 @@ import { eq, getTableColumns, getTableName, is, sql, type SQL } from "drizzle-or
 import { PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, schema } from "@/db";
+import { createAsk } from "@/features/asks/service";
 import { requestBlueprint, listBlueprints, updateBlueprint } from "@/features/exams/blueprints";
 import { createExam } from "@/features/exams/paper";
 import { startExam } from "@/features/exams/service";
@@ -79,6 +80,7 @@ beforeAll(async () => {
   await updateBlueprint(a.id, blueprint.id, { ...blueprint, confirmed: true });
   const stream = await ask(a.id, { context: { lessonId: lesson.id }, text: SECRET });
   while (!(await stream.next()).done);
+  const question = await createAsk(a.id, { text: SECRET });
   const exam = await createExam(a.id, blueprint.id);
   await queue.drain();
   await startExam(a.id, exam.id);
@@ -120,6 +122,7 @@ beforeAll(async () => {
     providers: await first("llm_providers"),
     models: await first("llm_models"),
     photos: photo.id,
+    asks: question.id,
     users: a.id,
   });
 }, 60_000);
@@ -139,6 +142,7 @@ const practice = { count: 1, difficulty: 2, types: [] };
 
 /** 带有别人 id 的请求。值是请求体，函数是因为 id 要等数据准备好 */
 const foreign: Record<string, (() => unknown)[]> = {
+  "DELETE asks/[id]": [() => null],
   "POST attempts/[id]/regrade": [() => ({ appeal: "" })],
   "PUT attempts/[id]/score": [() => ({ score: 1 })],
   "POST daily-tasks/[id]/start": [() => null],
@@ -222,6 +226,7 @@ const foreign: Record<string, (() => unknown)[]> = {
   "GET tutor": [() => null],
   "POST tutor": [
     () => ({ context: { lessonId: ids.lessons }, text: "x" }),
+    () => ({ context: { askId: ids.asks }, text: "x" }),
     () => ({ context: { sessionId: ids.practice, questionId: ids.questions }, text: "x" }),
   ],
   "POST tutor/mistake": [() => ({ sessionId: ids.practice, questionId: ids.questions })],
@@ -236,7 +241,13 @@ const adminOnly: Record<string, unknown> = {
   "POST llm/providers": provider,
 };
 /** 只操作当前用户自己的数据，入参里没有任何 id */
-const ownOnly = ["POST goals", "POST goals/clarify", "POST goals/draft", "PUT auth/password"];
+const ownOnly = [
+  "POST asks",
+  "POST goals",
+  "POST goals/clarify",
+  "POST goals/draft",
+  "PUT auth/password",
+];
 const noLogin = ["POST auth/login", "POST auth/logout", "POST auth/register", "POST auth/setup"];
 
 const query: Record<string, () => string> = {

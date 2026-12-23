@@ -1,4 +1,5 @@
 import { writeSummary } from "@/features/analysis/summary";
+import { explainAsk } from "@/features/asks/service";
 import { draftBlueprint } from "@/features/exams/blueprints";
 import { prepareExam } from "@/features/exams/paper";
 import { gradeExam } from "@/features/exams/service";
@@ -27,6 +28,7 @@ export const handlers: JobHandlers = {
   syllabus_import: importOutline,
   material_import: importMaterial,
   photo_read: readPhoto,
+  ask_explain: explainAsk,
   lesson_generate: generateLesson,
   block_rewrite: rewriteBlock,
   question_generate: generateQuestionsJob,

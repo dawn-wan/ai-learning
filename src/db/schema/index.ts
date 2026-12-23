@@ -3,6 +3,7 @@ export * from "./learning";
 export * from "./llm";
 export * from "./users";
 export * from "./auth";
+export * from "./asks";
 export * from "./questions";
 export * from "./exams";
 export * from "./practice";

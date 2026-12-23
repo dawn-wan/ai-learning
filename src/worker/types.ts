@@ -10,7 +10,9 @@ export type JobInputs = {
   syllabus_import: { goalId: string; text: string };
   /** 解析导入的资料 */
   material_import: { materialId: string };
-  /** 识别作答照片 */
+  /** 解答用户录入的题目 */
+  ask_explain: { askId: string };
+  /** 识别作答或题目的照片 */
   photo_read: { photoId: string };
   lesson_generate: { lessonId: string };
   question_generate: {

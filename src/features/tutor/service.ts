@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { CAUSES } from "@/core/causes";
 import { getDb } from "@/db";
@@ -12,6 +12,8 @@ import {
   tutorMessages,
   tutorThreads,
 } from "@/db/schema";
+import { findAsk } from "@/features/asks/service";
+import { assertNoExam } from "@/features/exams/guard";
 import { getGoal } from "@/features/goals/service";
 import { describeSpec } from "@/features/goals/spec";
 import { BLOCK_TYPES, type BlockContent, type LessonBlock } from "@/features/lessons/blocks";
@@ -30,13 +32,14 @@ import { tutorChat, type TutorInput } from "@/llm/tasks/tutor";
 export const tutorContext = z.union([
   z.object({ lessonId: z.uuid() }),
   z.object({ sessionId: z.uuid(), questionId: z.uuid() }),
+  z.object({ askId: z.uuid() }),
 ]);
 export type TutorContext = z.infer<typeof tutorContext>;
 
 export const askInput = z.object({
   context: tutorContext,
   text: z.string().trim().min(1, "请输入问题").max(2000, "问题太长，请控制在 2000 字以内"),
-  /** 课程里正在问的那一段 */
+  /** 正在问的那一段：课程的内容块，或解答的第几步 */
   blockId: z.string().optional(),
   /** 还没提交的作答 */
   draft: studentAnswer.nullish(),
@@ -50,24 +53,6 @@ const blockText = (b: BlockContent & Pick<LessonBlock, "type">) =>
   [`【${BLOCK_TYPES[b.type]}】${b.title}`, b.content, ...b.steps.map((s, i) => `${i + 1}. ${s}`)]
     .join("\n")
     .trim();
-
-/** 模考进行中，任何地方都不能用答疑，否则可以到别的页面问考题。 */
-async function assertNoExam(userId: string) {
-  const [exam] = await getDb()
-    .select({ id: practiceSessions.id })
-    .from(practiceSessions)
-    .where(
-      and(
-        eq(practiceSessions.userId, userId),
-        eq(practiceSessions.mode, "exam"),
-        eq(practiceSessions.status, "active"),
-        isNotNull(practiceSessions.startedAt),
-        sql`${practiceSessions.deadlineAt} > now()`,
-      ),
-    )
-    .limit(1);
-  if (exam) throw new AppError("模考进行中，交卷后才能使用答疑", 409);
-}
 
 async function loadSessionQuestion(userId: string, sessionId: string, questionId: string) {
   const db = getDb();
@@ -96,7 +81,12 @@ async function findThread(userId: string, c: TutorContext) {
         eq(tutorThreads.userId, userId),
         "lessonId" in c
           ? eq(tutorThreads.lessonId, c.lessonId)
-          : and(eq(tutorThreads.sessionId, c.sessionId), eq(tutorThreads.questionId, c.questionId)),
+          : "askId" in c
+            ? eq(tutorThreads.askId, c.askId)
+            : and(
+                eq(tutorThreads.sessionId, c.sessionId),
+                eq(tutorThreads.questionId, c.questionId),
+              ),
       ),
     );
   return row;
@@ -126,6 +116,10 @@ export async function getTutor(userId: string, c: TutorContext) {
         types: [] as string[],
       },
     };
+  }
+  if ("askId" in c) {
+    await loadAsk(userId, c.askId);
+    return { messages, open: false, canAddMistake: false, drill: null };
   }
   const { session, question, attempt, open } = await loadSessionQuestion(
     userId,
@@ -158,6 +152,14 @@ export async function getTutor(userId: string, c: TutorContext) {
 }
 export type TutorState = Awaited<ReturnType<typeof getTutor>>;
 
+/** 用户录入的题：解答完成、并且确实是学习问题，才能追问。 */
+async function loadAsk(userId: string, id: string) {
+  const { text, explanation } = await findAsk(userId, id);
+  if (!explanation) throw new AppError("解答完成后才能追问", 409);
+  if (explanation.reject) throw new AppError("这里只解答学习问题", 409);
+  return { text, explanation };
+}
+
 async function loadInput(userId: string, input: z.infer<typeof askInput>) {
   const { context: c } = input;
   if ("lessonId" in c) {
@@ -173,6 +175,28 @@ async function loadInput(userId: string, input: z.infer<typeof askInput>) {
       lesson: {
         title: lesson.title,
         content: lesson.blocks.map(blockText).join("\n\n").slice(0, LESSON_LIMIT),
+      },
+    };
+  }
+  if ("askId" in c) {
+    const { text, explanation: x } = await loadAsk(userId, c.askId);
+    const steps = x.steps.map((s, i) => `第 ${i + 1} 步 ${s.title}：${s.content}`);
+    return {
+      goalId: null,
+      open: false,
+      kps: x.points.map((name) => ({ id: "", name })),
+      focus: steps[Number(input.blockId ?? NaN)] ?? "",
+      lesson: null,
+      question: {
+        open: false,
+        type: "学生自己录入的题",
+        stem: text,
+        options: [],
+        answer: x.answer,
+        steps: [x.approach, ...steps, x.problem && `题目的问题：${x.problem}`].filter(Boolean),
+        studentAnswer: "（没有单独提交；写了的话在题干里）",
+        grading: [],
+        analysis: x.feedback,
       },
     };
   }
@@ -222,7 +246,7 @@ async function loadInput(userId: string, input: z.infer<typeof askInput>) {
 
 async function save(
   userId: string,
-  goalId: string,
+  goalId: string | null,
   c: TutorContext,
   question: { text: string; at: Date },
   answer: string,
@@ -258,8 +282,8 @@ export async function ask(
   const at = new Date();
   const { goalId, kps, open, ...rest } = await loadInput(userId, input);
   const [goal, mastery, thread] = await Promise.all([
-    getGoal(userId, goalId),
-    loadMastery(goalId),
+    goalId ? getGoal(userId, goalId) : null,
+    goalId ? loadMastery(goalId) : null,
     findThread(userId, input.context),
   ]);
   const history = thread
@@ -270,19 +294,21 @@ export async function ask(
         .orderBy(desc(tutorMessages.createdAt))
         .limit(HISTORY)
     : [];
-  const excerpts = await findExcerpts(
-    userId,
-    goal.syllabusId,
-    [input.text, ...kps.map((k) => k.name)].join("\n"),
-    3,
-  );
+  const excerpts = goal
+    ? await findExcerpts(
+        userId,
+        goal.syllabusId,
+        [input.text, ...kps.map((k) => k.name)].join("\n"),
+        3,
+      )
+    : null;
   const data: TutorInput = {
-    materials: excerpts.list,
+    materials: excerpts?.list ?? [],
     ...rest,
-    spec: describeSpec(goal.spec),
+    spec: goal ? describeSpec(goal.spec) : "（学生自己录入的题，没有对应的学习目标）",
     points: kps.map((k) => ({
       name: k.name,
-      mastery: KP_STATUS[mastery.get(k.id)?.status ?? "unknown"],
+      mastery: KP_STATUS[mastery?.get(k.id)?.status ?? "unknown"],
     })),
   };
   const stream = await streamChat(

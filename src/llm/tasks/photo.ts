@@ -21,3 +21,25 @@ export const photoTidy = defineTask({
     [dataBlock("题目", i.stem), dataBlock("识别结果", i.ocr)].join("\n"),
   mock: ({ ocr }) => ({ text: ocr, doubts: ocr ? ["演示模型没有整理，请逐字核对"] : [] }),
 });
+
+/** 整理题目照片识别出的文字。同样看不到图片，结果由用户核对。 */
+export const questionTidy = defineTask({
+  name: "question_tidy",
+  task: "vision_extract",
+  version: 1,
+  temperature: 0,
+  schema: z.object({ text: z.string(), doubts: z.array(z.string()) }),
+  instructions: `你负责整理学生拍的题目照片的识别结果。识别软件会认错字、把公式拆散、打乱换行。你看不到图片，只能根据识别结果还原题目。
+规则：
+- 只还原，不解题，不写答案和提示。数字、条件拿不准时保留识别结果，并写进 doubts，不能为了让题目通顺而改数字或补条件。
+- 只修正明显的识别错误，例如把字母 O 认成 0、一个式子被拆成几行。
+- 数学式子写成 LaTeX，放在 $ 之间。选项每个单独一行，写成「A. …」。保留题号和小问。
+- 去掉页码、页眉、水印等和题目无关的内容。
+- 照片里有学生手写的作答时，放在题目后面，以「我的作答：」开头，写错的地方原样保留。
+- 题目提到图形或表格，而识别结果里没有内容时，在 doubts 里提醒学生用文字补充图里的条件。
+- 识别结果里没有题目时，text 原样给出识别到的文字。
+- doubts：需要学生对照照片重点核对的地方，每条一句话并引用相关内容。最多 5 条，没有就给 []。
+`,
+  prompt: (i: { ocr: string }) => dataBlock("识别结果", i.ocr),
+  mock: ({ ocr }) => ({ text: ocr, doubts: ocr ? ["演示模型没有整理，请逐字核对"] : [] }),
+});

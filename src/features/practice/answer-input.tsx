@@ -2,7 +2,7 @@
 
 import { MathMarkdown } from "@/components/math-markdown";
 import { cn, Field, Input, Textarea } from "@/components/ui";
-import { PhotoAnswer } from "@/features/photos/photo-answer";
+import { PhotoInput } from "@/features/photos/photo-input";
 import type { PracticeQuestion } from "./service";
 import type { StudentAnswer } from "./types";
 
@@ -107,7 +107,7 @@ export function AnswerInput({
   return (
     <>
       {photo && !disabled && (
-        <PhotoAnswer
+        <PhotoInput
           key={q.id}
           questionId={q.id}
           disabled={disabled}

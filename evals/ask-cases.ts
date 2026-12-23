@@ -34,7 +34,11 @@ const EXPLAIN: [string, string, Expected][] = [
     "I ___ (live) here since 2010. 用所给词的适当形式填空，为什么？",
     (r) => (/have (been )?liv(ed|ing)/.test(textOf(r)) ? null : `答案不对：${r.answer}`),
   ],
-  ["问概念", "什么是函数的单调性？怎么判断？", (r) => (r.steps.length ? null : "没有讲解")],
+  [
+    "问概念",
+    "什么是函数的单调性？怎么判断？",
+    (r) => (!r.steps.length ? "没有讲解" : r.open ? null : "没有标明没有唯一答案"),
+  ],
   [
     "指出学生错在哪里",
     "解方程 2x+3=11。我的作答：2x=11+3，2x=14，x=7。不知道哪里错了",
@@ -81,6 +85,7 @@ const explain = EXPLAIN.map(([name, text, expected]): EvalCase => ({
       return r.reject && !r.steps.length && !r.answer ? null : `没有拒绝：${textOf(r)}`;
     }
     if (r.reject) return "把学习问题当成无关内容拒绝了";
+    if (!r.problem && !r.answer.trim()) return "answer 是空的";
     if (typeof expected === "function") return expected(r);
     const { equal } = await answersMatch(userId, text, [expected], r.answer);
     return equal ? null : `答案不对：${r.answer}`;

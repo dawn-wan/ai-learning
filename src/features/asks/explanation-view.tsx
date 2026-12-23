@@ -84,7 +84,7 @@ export function ExplanationView({
         {e.answer && (
           <section className="rounded-lg bg-good-soft px-4 py-3">
             <h2 className="flex flex-wrap items-center gap-2 font-semibold">
-              答案
+              {e.open ? "小结" : "答案"}
               {check?.result === "agree" && <Badge tone="good">两次独立解题结果一致</Badge>}
             </h2>
             <MathMarkdown>{e.answer}</MathMarkdown>

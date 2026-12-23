@@ -82,7 +82,7 @@ export async function explainAsk({ userId, input, report }: JobContext<"ask_expl
   ]);
   let check: AskCheck = { result: "none", other: "" };
   const other = second?.answerable ? second.finalAnswer.trim() : "";
-  if (!explanation.reject && explanation.answer.trim() && other) {
+  if (!explanation.reject && !explanation.open && explanation.answer.trim() && other) {
     await report(0.8, "核对答案");
     // 复核失败不影响解答本身
     const equal = await answersMatch(userId, text, [explanation.answer], other).then(

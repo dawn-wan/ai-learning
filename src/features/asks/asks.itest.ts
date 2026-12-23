@@ -62,6 +62,22 @@ describe("解答录入的题目", () => {
     expect(r.check!.result).toBe("none");
   }, 20_000);
 
+  it("没有唯一答案的问题不比对两次结果", async () => {
+    setMock("question_explain", () => ({
+      reject: false,
+      problem: "",
+      points: ["单调性"],
+      approach: "从图象的升降理解",
+      steps: [{ title: "定义", content: "……" }],
+      open: true,
+      answer: "随自变量增大而增大或减小的性质",
+      feedback: "",
+      pitfalls: [],
+    }));
+    setMock("question_solve", solution("另一种说法"));
+    expect((await solve("什么是单调性？")).check!.result).toBe("none");
+  });
+
   it("不是学习问题时不解答，也不能追问", async () => {
     const r = await solve("今天天气怎么样？");
     expect(r.explanation).toMatchObject({ reject: true, steps: [], answer: "" });

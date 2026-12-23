@@ -1,16 +1,14 @@
-import { eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "@/db";
+import { listUserStats } from "@/features/admin/service";
 import { DEFAULT_USER_ID } from "@/db/default-user";
-import { authSessions, users } from "@/db/schema";
-import { createProvider, updateProvider } from "@/features/llm-settings/service";
-import { loadModels } from "@/llm/routing";
+import { authSessions } from "@/db/schema";
 import { hashPassword, verifyPassword } from "./password";
 import {
   accountInput,
   changePassword,
+  createUser,
   findSessionUser,
-  listUsers,
   login,
   logout,
   needsSetup,
@@ -98,10 +96,23 @@ describe("注册和管理", () => {
     await expect(register({ username: "小红", password })).rejects.toThrow("已被使用");
     await expect(register({ username: "ADMIN", password })).rejects.toThrow("已被使用");
     await expect(setRegistration(user.id, false)).rejects.toThrow("只有管理员");
-    await expect(listUsers(user.id)).rejects.toThrow("只有管理员");
+    await expect(listUserStats(user.id)).rejects.toThrow("只有管理员");
+    await expect(createUser(user.id, { username: "x1", password })).rejects.toThrow("只有管理员");
     await expect(resetPassword(user.id, DEFAULT_USER_ID, password)).rejects.toThrow("只有管理员");
-    const list = await listUsers(DEFAULT_USER_ID);
+    const list = await listUserStats(DEFAULT_USER_ID);
     expect(JSON.stringify(list)).not.toContain("scrypt");
+  });
+
+  it("没有开放注册时，管理员也能添加用户", async () => {
+    await setRegistration(DEFAULT_USER_ID, false);
+    const { id } = await createUser(DEFAULT_USER_ID, { username: "小明", password });
+    expect(await findSessionUser(await login({ username: "小明", password }))).toMatchObject({
+      id,
+      role: "user",
+    });
+    await expect(createUser(DEFAULT_USER_ID, { username: "小明", password })).rejects.toThrow(
+      "已被使用",
+    );
   });
 
   it("修改密码要验证当前密码，并让其他设备退出；管理员重设后全部退出", async () => {
@@ -117,32 +128,5 @@ describe("注册和管理", () => {
     await resetPassword(DEFAULT_USER_ID, id, "resetpassword");
     expect(await findSessionUser(here)).toBeNull();
     await login({ username: "小红", password: "resetpassword" });
-  });
-});
-
-describe("接口地址限制", () => {
-  const input = (baseUrl: string) => ({
-    name: "x",
-    protocol: "openai" as const,
-    baseUrl,
-    enabled: true,
-  });
-  it("普通用户不能填本机和内网地址，发请求时也只允许公网；管理员可以用本机模型", async () => {
-    const [user] = await getDb().select().from(users).where(eq(users.username, "小红"));
-    for (const url of [
-      "http://localhost:11434/v1",
-      "http://127.0.0.1:5433",
-      "http://192.168.1.1",
-      "http://[::1]:80",
-      "http://2130706433/",
-    ]) {
-      await expect(createProvider(user.id, input(url))).rejects.toThrow("只有管理员");
-    }
-    const { id } = await createProvider(user.id, input("https://api.example.com/v1"));
-    await expect(updateProvider(user.id, id, input("http://10.0.0.1"))).rejects.toThrow(
-      "只有管理员",
-    );
-    await createProvider(DEFAULT_USER_ID, input("http://localhost:11434/v1"));
-    expect(await loadModels(user.id, [])).toEqual([]);
   });
 });

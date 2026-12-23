@@ -7,6 +7,7 @@ import { cn } from "@/components/ui";
 const tabs = [
   { href: "/settings/models", label: "模型" },
   { href: "/settings/usage", label: "用量和预算" },
+  { href: "/settings/users", label: "用户" },
   { href: "/settings/account", label: "账号" },
 ];
 
@@ -18,10 +19,10 @@ export function SettingsTabs() {
         <Link
           key={t.href}
           href={t.href}
-          aria-current={path === t.href ? "page" : undefined}
+          aria-current={path.startsWith(t.href) ? "page" : undefined}
           className={cn(
             "-mb-px border-b-2 px-4 py-2 text-sm",
-            path === t.href
+            path.startsWith(t.href)
               ? "border-accent font-medium text-accent"
               : "border-transparent text-muted hover:text-fg",
           )}

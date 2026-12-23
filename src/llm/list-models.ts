@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
-import { publicFetch } from "@/lib/public-fetch";
 import type { ResolvedModel } from "./adapters/types";
 import { LlmError, toLlmError } from "./errors";
 
@@ -9,7 +8,7 @@ export type AvailableModel = {
   /** 按名称或厂商说明判断，可能不准，添加时可以改 */
   embedding: boolean;
 };
-type Connection = Pick<ResolvedModel, "protocol" | "baseUrl" | "publicOnly" | "apiKey">;
+type Connection = Pick<ResolvedModel, "protocol" | "baseUrl" | "apiKey">;
 
 const idList = z.object({ data: z.array(z.object({ id: z.string() })) });
 const googleList = z.object({
@@ -40,7 +39,7 @@ export async function listProviderModels(c: Connection): Promise<AvailableModel[
   let body: unknown;
   try {
     const url = `${request.base.replace(/\/+$/, "")}/models${request.query}`;
-    const res = await (c.publicOnly ? publicFetch : fetch)(url, {
+    const res = await fetch(url, {
       headers: request.headers as Record<string, string>,
       // 不跟随重定向，避免把 Key 带到别的地址
       redirect: "manual",

@@ -3,14 +3,14 @@ import { ModelSettings } from "@/features/llm-settings/model-settings";
 import { getLlmSettings } from "@/features/llm-settings/service";
 import { Badge, Card } from "@/components/ui";
 import { ocrReady } from "@/ocr/models";
-import { getCurrentUserId } from "@/lib/current-user";
+import { requireAdmin } from "@/lib/current-user";
 
 export const metadata: Metadata = { title: "模型设置" };
 
 export default async function ModelsPage() {
   return (
     <>
-      <ModelSettings {...await getLlmSettings(await getCurrentUserId())} />
+      <ModelSettings {...await getLlmSettings((await requireAdmin()).id)} />
       <Card className="mt-6">
         <h2 className="mb-2 flex items-center gap-2 font-semibold">
           拍照答题

@@ -76,3 +76,15 @@ export function placementWarmup(points: Point[], limit = 12): string[] {
   const first = [...new Map(sorted.toReversed().map((p) => [p.moduleId, p])).values()];
   return [...new Set([...first, ...sorted].map((p) => p.id))].slice(0, limit);
 }
+
+/**
+ * 从摸底结果判断哪些知识点已经会了，不用再学。
+ * 中等以上难度做对算会，它的前置也算会；没做对的知识点不算，也不通过它往前推断。
+ */
+export function knownPoints(edges: Edge[], probes: Probe[]): Set<string> {
+  const missed = new Set(probes.filter((p) => !p.correct).map((p) => p.kpId));
+  const passed = probes.filter((p) => p.correct && p.difficulty >= PLACEMENT.startDifficulty);
+  const usable = edges.filter((e) => !missed.has(e.from) && !missed.has(e.to));
+  const reversed = usable.map((e) => ({ from: e.to, to: e.from }));
+  return new Set(passed.flatMap((p) => [p.kpId, ...descendants(p.kpId, reversed)]));
+}

@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { closeDb, getDb } from "@/db";
-import { llmCalls, llmProviders, users } from "@/db/schema";
+import { DEFAULT_USER_ID } from "@/db/default-user";
+import { budgets, llmCalls, llmModels, llmProviders, llmRoutes } from "@/db/schema";
 import {
   addModel,
   createProvider,
@@ -486,6 +487,37 @@ describe("预算和用量", () => {
   });
 });
 
+describe("普通用户", () => {
+  it("使用管理员的模型和预算，费用合在一起算，看不到自己的配置", async () => {
+    const { ids, userId: admin } = await setupUser(["shared"], { priceIn: 10_000, priceOut: 0 });
+    // 普通用户用的是默认管理员的配置，把这份配置挂到默认管理员名下，测完还原
+    const move = async (from: string, to: string) => {
+      for (const t of [llmProviders, llmModels, llmRoutes, budgets]) {
+        await getDb().update(t).set({ userId: to }).where(eq(t.userId, from));
+      }
+    };
+    const user = await createTestUser("user");
+    await expect(runTask(user, sum, { a: 1, b: 2 })).rejects.toThrow("联系管理员");
+    const { spent } = (await getBudgetStatus(DEFAULT_USER_ID))[0];
+    await setBudgets(admin, { day: spent + 1.5, month: null });
+    await move(admin, DEFAULT_USER_ID);
+    try {
+      expect(await getLlmState(user)).toBe("ready");
+      await runTask(user, sum, { a: 1, b: 2 });
+      expect(seen[0]).toMatchObject({ model: "shared", auth: "Bearer sk-secret-key-9876" });
+      expect((await callsOf(user))[0]).toMatchObject({ modelId: ids[0], cost: 1 });
+      const other = await createTestUser("user");
+      await runTask(other, sum, { a: 1, b: 2 });
+      await expect(runTask(other, sum, { a: 1, b: 2 })).rejects.toThrow("联系管理员");
+      await expect(runTask(DEFAULT_USER_ID, sum, { a: 1, b: 2 })).rejects.toThrow("调整预算");
+      // 别的管理员有自己的配置，不受影响
+      expect((await getBudgetStatus(admin))[0].spent).toBe(0);
+    } finally {
+      await move(DEFAULT_USER_ID, admin);
+    }
+  });
+});
+
 describe("测试连接", () => {
   it("识别模型支持的输出方式", async () => {
     const { userId, ids } = await setupUser();
@@ -494,14 +526,6 @@ describe("测试连接", () => {
     expect(await testModel(userId, ids[0])).toMatchObject({ ok: true });
     expect(seen.map((s) => s.format)).toEqual([undefined, "json_schema", "json_object"]);
     expect((await getLlmSettings(userId)).models[0].capabilities.jsonMode).toBe("object");
-  });
-
-  it("普通用户的请求到不了内网，即使数据库里已经存了内网地址", async () => {
-    const { userId, ids } = await setupUser();
-    await getDb().update(users).set({ role: "user" }).where(eq(users.id, userId));
-    const r = await testModel(userId, ids[0]);
-    expect(r.ok).toBe(false);
-    expect(seen).toHaveLength(0);
   });
 
   it("连不上时给出可读的提示", async () => {

@@ -67,7 +67,7 @@ export default async function ResultPage({ params }: PageProps<"/practice/[id]/r
           </p>
         )}
       </Card>
-      {placement && <PlacementSummary modules={placement} />}
+      {placement && <PlacementSummary goalId={session.goalId} {...placement} />}
       <ol className="flex flex-col gap-4">
         {session.questions.map((q, i) => (
           <li key={q.id}>

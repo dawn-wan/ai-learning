@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, getDb } from "@/db";
 import {
+  attempts,
   dailyTasks,
   goals,
   kpEdges,
@@ -11,7 +12,7 @@ import {
   practiceSessions,
   reviewCards,
 } from "@/db/schema";
-import { openLesson, setLessonCompleted } from "@/features/lessons/service";
+import { listLessons, openLesson, setLessonCompleted } from "@/features/lessons/service";
 import { listMistakes, startTraining } from "@/features/mistakes/service";
 import { placementSummary, startPlacement } from "@/features/placement/service";
 import { overrideScore } from "@/features/practice/grading";
@@ -180,12 +181,70 @@ describe("摸底测试", () => {
     for (const r of [good, bad]) {
       expect(r.difficulties.length).toBeLessThanOrEqual(25);
       const summary = await placementSummary(r.userId, r.id, r.goalId);
-      expect(summary).toHaveLength(3);
-      for (const m of summary) expect(m.right.length + m.wrong.length).toBeGreaterThan(0);
+      expect(summary.modules).toHaveLength(3);
+      for (const m of summary.modules) expect(m.right.length + m.wrong.length).toBeGreaterThan(0);
     }
     expect(
       await getDb().select().from(mistakes).where(eq(mistakes.goalId, bad.goalId)),
     ).toHaveLength(0);
+  });
+
+  /** 只测一个知识点的摸底：先按练习做完，再改成摸底 */
+  const placeOne = async (
+    ctx: { userId: string; goalId: string },
+    kpId: string,
+    correct: boolean,
+  ) => {
+    const db = getDb();
+    await practise(ctx, kpId, [correct], ["single"]);
+    await db.delete(mistakes).where(eq(mistakes.goalId, ctx.goalId));
+    await db
+      .update(practiceSessions)
+      .set({ mode: "placement" })
+      .where(eq(practiceSessions.goalId, ctx.goalId));
+    const [a] = await db.select().from(attempts).where(eq(attempts.goalId, ctx.goalId));
+    return a;
+  };
+  const lessonsIn = (p: Awaited<ReturnType<typeof getTodayPlan>>) =>
+    p.tasks.filter((t) => t.type === "lesson").map((t) => t.title);
+
+  it("会的课不再安排，也不计入剩余时间；改分后会重新安排", async () => {
+    const ctx = await createTestGoal(queue);
+    const before = await getTodayPlan(ctx.userId, ctx.goalId);
+    expect(before.suggestPlacement).toBe(true);
+    // 做对第一课里靠后的知识点，它的前置也算会，整课就都会了
+    const list = await listLessons(ctx.goalId);
+    const first = list.find((l) => l.title === lessonsIn(before)[0])!;
+    const lastPoint = first.kpIds.find(
+      (id) => !ctx.edges.some((x) => x.from === id && first.kpIds.includes(x.to)),
+    )!;
+    const a = await placeOne(ctx, lastPoint, true);
+    const after = await getTodayPlan(ctx.userId, ctx.goalId);
+    expect(after.suggestPlacement).toBe(false);
+    expect(lessonsIn(after)).not.toContain(first.title);
+    expect(after.tasks.length).toBeGreaterThan(0);
+    expect(after.feasibility!.needed).toBeLessThan(before.feasibility!.needed);
+    // 已经按结果排过，再打开不会重排
+    const again = await getTodayPlan(ctx.userId, ctx.goalId);
+    expect(again.tasks.map((t) => t.id)).toEqual(after.tasks.map((t) => t.id));
+
+    // 改成 0 分，相当于没做对
+    await overrideScore(ctx.userId, a.id, 0);
+    await queue.drain();
+    await replan(ctx.userId, ctx.goalId);
+    expect(lessonsIn(await getTodayPlan(ctx.userId, ctx.goalId))).toContain(first.title);
+  });
+
+  it("没做对的课优先安排，并说明理由；不先安排练习", async () => {
+    const ctx = await createTestGoal(queue);
+    const before = await getTodayPlan(ctx.userId, ctx.goalId);
+    const list = await listLessons(ctx.goalId);
+    const lesson = list.find((l) => l.title === lessonsIn(before).at(-1))!;
+    await placeOne(ctx, lesson.kpIds[0], false);
+    const after = await getTodayPlan(ctx.userId, ctx.goalId);
+    expect(after.tasks[0]).toMatchObject({ type: "lesson", title: lesson.title });
+    expect(after.tasks[0].reason).toContain("摸底时没做对");
+    expect(after.tasks.some((t) => t.type === "practice")).toBe(false);
   });
 });
 

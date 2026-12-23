@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Card, EmptyState, Notice, PageHeader, Progress } from "@/components/ui";
 import { BudgetForm } from "@/features/llm-settings/budget-form";
 import { getUsage } from "@/features/llm-settings/service";
-import { getCurrentUserId } from "@/lib/current-user";
+import { requireAdmin } from "@/lib/current-user";
 import { getBudgetStatus } from "@/llm/budget";
 import { TASKS } from "@/llm/task";
 
@@ -56,14 +56,14 @@ function UsageTable({ title, rows }: { title: string; rows: Row[] }) {
 }
 
 export default async function UsagePage() {
-  const userId = await getCurrentUserId();
+  const { id: userId } = await requireAdmin();
   const [status, usage] = await Promise.all([getBudgetStatus(userId), getUsage(userId)]);
   const [day, month] = status;
   return (
     <>
       <PageHeader
         title="用量和预算"
-        description="费用按你填写的模型单价估算，以厂商账单为准。达到预算上限后停止生成新内容，做题和复习不受影响。"
+        description="全站所有用户共用。费用按你填写的模型单价估算，以厂商账单为准。达到预算上限后停止生成新内容，做题和复习不受影响。"
       />
       <div className="flex flex-col gap-4">
         {status.map(
@@ -96,6 +96,7 @@ export default async function UsagePage() {
               rows={usage.byTask.map((r) => ({ ...r, key: taskLabel(r.key) }))}
             />
             <UsageTable title="按模型" rows={usage.byModel} />
+            {usage.byUser.length > 1 && <UsageTable title="按用户" rows={usage.byUser} />}
             <UsageTable title="按日期" rows={usage.byDay} />
           </>
         ) : (

@@ -35,15 +35,19 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="antialiased">
       <body className="min-h-dvh md:flex">
-        <Nav />
+        <Nav admin={user.role === "admin"} />
         <main className="mx-auto w-full max-w-4xl min-w-0 flex-1 px-4 pt-6 pb-24 md:px-8 md:py-10 print:max-w-none print:p-0">
           {demo && (
             <div className="mb-6 print:hidden">
               <Notice tone="warn">
                 正在使用演示模型：内容是固定样例，不能用来真正学习。
-                <Link href="/settings/models" className="ml-1 underline">
-                  配置真实模型
-                </Link>
+                {user.role === "admin" ? (
+                  <Link href="/settings/models" className="ml-1 underline">
+                    配置真实模型
+                  </Link>
+                ) : (
+                  "请联系管理员配置真实模型。"
+                )}
               </Notice>
             </div>
           )}

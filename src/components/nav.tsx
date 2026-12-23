@@ -14,7 +14,7 @@ const items = [
   { href: "/settings/models", label: "设置", icon: Settings, match: ["/settings"] },
 ];
 
-export function Nav() {
+export function Nav({ admin }: { admin: boolean }) {
   const path = usePathname();
   return (
     <nav
@@ -23,12 +23,13 @@ export function Nav() {
     >
       <p className="hidden px-5 pt-6 pb-4 font-semibold md:block">AI 学习平台</p>
       <ul className="flex md:flex-col md:gap-1 md:px-3">
-        {items.map(({ href, label, icon: Icon, match }) => {
+        {items.map(({ href: page, label, icon: Icon, match }) => {
+          const href = page.startsWith("/settings") && !admin ? "/settings/account" : page;
           const active =
             (href === "/" ? path === "/" : path.startsWith(href)) ||
             match.some((m) => path.startsWith(m));
           return (
-            <li key={href} className="flex-1">
+            <li key={page} className="flex-1">
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}

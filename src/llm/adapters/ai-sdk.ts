@@ -2,7 +2,6 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogle } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, Output, streamText } from "ai";
-import { publicFetch } from "@/lib/public-fetch";
 import { splitDataLines } from "./sse";
 import type { GenerateRequest, GenerateResult, ResolvedModel, TextStream } from "./types";
 
@@ -12,7 +11,6 @@ import type { GenerateRequest, GenerateResult, ResolvedModel, TextStream } from 
 const connection = (m: ResolvedModel) => ({
   apiKey: m.apiKey ?? undefined,
   baseURL: m.baseUrl || undefined,
-  fetch: m.publicOnly ? publicFetch : undefined,
 });
 
 function languageModel(m: ResolvedModel) {
@@ -27,7 +25,7 @@ function languageModel(m: ResolvedModel) {
         ...options,
         name: "custom",
         baseURL: m.baseUrl,
-        fetch: async (input, init) => splitDataLines(await (options.fetch ?? fetch)(input, init)),
+        fetch: async (input, init) => splitDataLines(await fetch(input, init)),
         // 流式返回时也要带上用量，否则没法统计费用
         includeUsage: true,
         supportsStructuredOutputs: m.capabilities.jsonMode === "schema",

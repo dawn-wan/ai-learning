@@ -104,7 +104,8 @@ export function TrendPanel({ stats: s }: { stats: Stats }) {
   );
 }
 
-export function CausePanel({ stats: s }: { stats: Stats }) {
+/** readOnly：管理员看别人的数据，不能跳到对方的错题本或练习 */
+export function CausePanel({ stats: s, readOnly }: { stats: Stats; readOnly?: boolean }) {
   const max = Math.max(0, ...s.causes.map((c) => c.count));
   return (
     <Card>
@@ -119,7 +120,7 @@ export function CausePanel({ stats: s }: { stats: Stats }) {
           {s.causes.map((c) => (
             <li key={c.key} className="grid grid-cols-[8rem_1fr_2.5rem] items-center gap-3">
               <span>
-                {c.key === "none" ? (
+                {c.key === "none" || readOnly ? (
                   c.label
                 ) : (
                   <Link
@@ -143,7 +144,7 @@ export function CausePanel({ stats: s }: { stats: Stats }) {
 const SHOWN = 10;
 const PRACTICE_POINTS = 5;
 
-export function WeakPanel({ stats: s }: { stats: Stats }) {
+export function WeakPanel({ stats: s, readOnly }: { stats: Stats; readOnly?: boolean }) {
   const top = s.weak.slice(0, PRACTICE_POINTS);
   return (
     <Card>
@@ -154,7 +155,7 @@ export function WeakPanel({ stats: s }: { stats: Stats }) {
             按提分空间排序：占比越大、掌握越差、影响后面内容越多，越靠前
           </p>
         </div>
-        {top.length > 0 && (
+        {top.length > 0 && !readOnly && (
           <StartButton
             url="/api/practice-sessions"
             body={{
@@ -180,9 +181,16 @@ export function WeakPanel({ stats: s }: { stats: Stats }) {
               className="grid grid-cols-[1fr_3rem] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,14rem)_1fr_3rem]"
             >
               <span className="flex flex-wrap items-center gap-2">
-                <Link href={`/goals/${s.goalId}/practice?kp=${w.id}`} className="hover:text-accent">
-                  {w.name}
-                </Link>
+                {readOnly ? (
+                  w.name
+                ) : (
+                  <Link
+                    href={`/goals/${s.goalId}/practice?kp=${w.id}`}
+                    className="hover:text-accent"
+                  >
+                    {w.name}
+                  </Link>
+                )}
                 <Badge tone={w.status === "weak" ? "bad" : "accent"}>{KP_STATUS[w.status]}</Badge>
               </span>
               <span className="order-last col-span-2 sm:order-none sm:col-span-1">

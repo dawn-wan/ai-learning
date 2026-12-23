@@ -10,11 +10,13 @@ export const metadata: Metadata = { title: "注册" };
 export default async function RegisterPage() {
   if (await getCurrentUser()) redirect("/");
   if (!(await registrationOpen())) {
-    return <EmptyState title="没有开放注册">请联系管理员在「设置 → 账号」里开启。</EmptyState>;
+    return <EmptyState title="没有开放注册">请联系管理员在「设置 → 用户」里开启。</EmptyState>;
   }
   return (
     <AuthForm mode="register">
-      <p className="text-sm text-muted">注册后需要在设置里填写自己的模型 Key，费用由你自己承担。</p>
+      <p className="text-sm text-muted">
+        管理员可以查看你的目标、作答、错题和掌握情况，看不到你的密码。
+      </p>
     </AuthForm>
   );
 }

@@ -5,8 +5,9 @@ import { GoalActions } from "@/features/goals/goal-actions";
 import { getGoal, latestSyllabusJob } from "@/features/goals/service";
 import { GOAL_TYPES } from "@/features/goals/spec";
 import { listLessons } from "@/features/lessons/service";
+import { lessonAdvice, loadPlacementOutcome } from "@/features/placement/outcome";
+import { PlacementPrompt } from "@/features/placement/placement-prompt";
 import { latestPlacement } from "@/features/placement/service";
-import { StartButton } from "@/features/practice/start-button";
 import { MasteryMap } from "@/features/progress/mastery-map";
 import { loadMastery } from "@/features/progress/queries";
 import { countUnverified, loadSyllabus } from "@/features/syllabus/service";
@@ -45,15 +46,18 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
       </>
     );
   }
-  const [{ modules }, lessons, unverified, mastery, placement] = await Promise.all([
+  const [{ modules, edges }, list, unverified, mastery, placement] = await Promise.all([
     loadSyllabus(goal.syllabusId),
     listLessons(id),
     countUnverified(goal.syllabusId),
     loadMastery(id),
     latestPlacement(id),
   ]);
+  const outcome = await loadPlacementOutcome(id, edges, mastery);
+  const lessons = list.map((l) => ({ ...l, advice: lessonAdvice(l, outcome) }));
   const done = lessons.filter((l) => l.completedAt).length;
-  const next = lessons.find((l) => !l.completedAt);
+  const skipped = lessons.filter((l) => l.advice === "skip").length;
+  const next = lessons.find((l) => !l.completedAt && l.advice !== "skip");
   return (
     <>
       {header}
@@ -67,26 +71,18 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
             或逐项核对。
           </Notice>
         )}
-        {placement?.status !== "submitted" && (
-          <Card className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold">先做一次摸底测试</h2>
-              <p className="mt-1 text-sm text-muted">
-                15～25 题，根据作答调整难度，找出已经会的和薄弱的地方。也可以跳过，直接开始学习。
-              </p>
-            </div>
-            <StartButton url={`/api/goals/${id}/placement`}>
-              {placement ? "继续摸底" : "开始摸底"}
-            </StartButton>
-          </Card>
-        )}
+        {placement?.status !== "submitted" && <PlacementPrompt goalId={id} started={!!placement} />}
         <Card>
           <div className="flex flex-wrap items-center gap-4">
             <div className="min-w-48 flex-1">
               <p className="mb-2 text-sm text-muted">
                 课程进度 {done} / {lessons.length}
+                {skipped > 0 && `，另有 ${skipped} 课已经会，可以跳过`}
               </p>
-              <Progress value={lessons.length ? done / lessons.length : 0} label="课程进度" />
+              <Progress
+                value={lessons.length ? (done + skipped) / lessons.length : 0}
+                label="课程进度"
+              />
             </div>
             {next && (
               <ButtonLink href={`/lessons/${next.id}`}>{done ? "继续学习" : "开始学习"}</ButtonLink>
@@ -107,8 +103,8 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
         </Card>
         <MasteryMap goalId={id} modules={modules} mastery={mastery} />
         {modules.map((m) => {
-          const list = lessons.filter((l) => l.moduleId === m.id);
-          if (!list.length) return null;
+          const own = lessons.filter((l) => l.moduleId === m.id);
+          if (!own.length) return null;
           return (
             <Card key={m.id}>
               <h2 className="mb-2 font-semibold">
@@ -118,7 +114,7 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
                 </span>
               </h2>
               <ul className="divide-y divide-line">
-                {list.map((l) => (
+                {own.map((l) => (
                   <li key={l.id}>
                     <Link
                       href={`/lessons/${l.id}`}
@@ -126,7 +122,15 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
                     >
                       <span className="min-w-0 flex-1">{l.title}</span>
                       <span className="text-muted">{l.estMinutes} 分钟</span>
-                      {l.completedAt ? <Badge tone="good">已学完</Badge> : <Badge>未学</Badge>}
+                      {l.completedAt ? (
+                        <Badge tone="good">已学完</Badge>
+                      ) : l.advice === "skip" ? (
+                        <Badge tone="accent">已经会，可跳过</Badge>
+                      ) : l.advice === "focus" ? (
+                        <Badge tone="warn">重点学</Badge>
+                      ) : (
+                        <Badge>未学</Badge>
+                      )}
                     </Link>
                   </li>
                 ))}

@@ -26,6 +26,7 @@ import { blueprintFacts, listBlueprints } from "@/features/exams/blueprints";
 import { createExam } from "@/features/exams/paper";
 import { getGoal, today as todayOf } from "@/features/goals/service";
 import { startTraining } from "@/features/mistakes/service";
+import { lessonAdvice, loadPlacementOutcome } from "@/features/placement/outcome";
 import { startPractice, startStageQuiz } from "@/features/practice/service";
 import { pointPriorities, weakPoints } from "@/features/progress/priority";
 import { loadMastery, type KpMastery } from "@/features/progress/queries";
@@ -48,10 +49,12 @@ const STAGE_MINUTES = 20;
 /** 做过题的知识点不到这么多时，不安排阶段小测 */
 const STAGE_MIN_POINTS = 3;
 const STAGE_MAX_POINTS = 10;
+/** 摸底没做对的课，优先级提高的倍数 */
+const FOCUS_BOOST = 2;
 /** 剩余时间少于这个就不再补充任务 */
 const MIN_FILL = 5;
 
-/** 前置是否具备：做过题的看掌握度，只学过没做题的看课程是否学完。 */
+/** 前置是否具备：做过题的看掌握度，没做过题的看课程是否学完、摸底是否说明已经会。 */
 const isReady = (state: KpMastery | undefined, learned: boolean) =>
   state ? state.status !== "weak" && state.mastery >= READY_MASTERY : learned;
 
@@ -75,7 +78,7 @@ async function loadLessons(goalId: string, tx: Tx) {
 /** 收集今天可以安排的内容。 */
 async function collect(userId: string, goal: Goal, date: string, now: Date, tx: Tx) {
   const { points, edges } = await loadSyllabus(goal.syllabusId, tx);
-  const list = await loadLessons(goal.id, tx);
+  const rows = await loadLessons(goal.id, tx);
   const wrong = await tx
     .select({ mistake: mistakes, estSeconds: questions.estSeconds })
     .from(mistakes)
@@ -85,12 +88,23 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
     loadMastery(goal.id, now),
     dueCards(userId, goal.id, now),
   ]);
+  const outcome = await loadPlacementOutcome(goal.id, edges, mastery, tx);
   const priority = pointPriorities(points, edges, mastery);
   const required = withDefaultPrerequisites(
     points.map((p) => ({ id: p.id, moduleId: p.parentId })),
     edges,
   );
-  const learned = new Set(list.filter((l) => l.completedAt).flatMap((l) => l.kpIds));
+  const list = rows.map((l) => ({ ...l, advice: lessonAdvice(l, outcome) }));
+  const learned = new Set([
+    ...list.filter((l) => l.completedAt).flatMap((l) => l.kpIds),
+    ...(outcome?.known ?? []),
+  ]);
+  const pending = list.filter((l) => !l.completedAt && l.advice !== "skip");
+  // 摸底没做对、课还没学的：先学课，不急着练。已经会的：等新课学完再巩固
+  const later = new Set([
+    ...pending.filter((l) => l.advice === "focus").flatMap((l) => l.kpIds),
+    ...(pending.length && outcome ? outcome.known : []),
+  ]);
 
   // 需要练习的知识点：做过题但还没到掌握。薄弱的前置排在它前面
   const practice: string[] = [];
@@ -101,12 +115,15 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
     }
     practice.push(id);
   };
-  weakPoints(points, mastery, priority).forEach((p) => add(p.id));
+  weakPoints(points, mastery, priority)
+    .filter((p) => !later.has(p.id))
+    .forEach((p) => add(p.id));
 
   return {
     points: new Map(points.map((p) => [p.id, p])),
     mastery,
     priority,
+    outcome,
     lessons: list,
     due,
     practice,
@@ -129,14 +146,12 @@ async function collect(userId: string, goal: Goal, date: string, now: Date, tx: 
             ),
       available: mistake.stage === "relearn" || remainingToday(mistake.events, date) > 0,
     })),
-    openLessons: list.filter(
-      (l) =>
-        !l.completedAt &&
-        l.kpIds.every((id) =>
-          required
-            .filter((e) => e.to === id && !l.kpIds.includes(e.from))
-            .every((e) => isReady(mastery.get(e.from), learned.has(e.from))),
-        ),
+    openLessons: pending.filter((l) =>
+      l.kpIds.every((id) =>
+        required
+          .filter((e) => e.to === id && !l.kpIds.includes(e.from))
+          .every((e) => isReady(mastery.get(e.from), learned.has(e.from))),
+      ),
     ),
   };
 }
@@ -287,7 +302,7 @@ function describe(
       type: "lesson",
       payload: { lessonId: l.id },
       title: lesson.title,
-      reason: `${partial ? `这一课约 ${lesson.estMinutes} 分钟，今天先学一部分；` : "需要的前置内容已经具备，"}${worth(lesson.kpIds)}`,
+      reason: `${partial ? `这一课约 ${lesson.estMinutes} 分钟，今天先学一部分；` : lesson.advice === "focus" ? "摸底时没做对，优先学，" : "需要的前置内容已经具备，"}${worth(lesson.kpIds)}`,
       estMinutes: l.minutes,
     });
   }
@@ -344,9 +359,15 @@ export async function getTodayPlan(
     const over = !!goal.examDate && goal.examDate <= date;
     const data = await collect(userId, goal, date, now, tx);
     // 图谱改动后课程可能已经不存在
-    const existing = saved.filter(
-      (t) => t.type !== "lesson" || data.lessons.some((l) => l.id === t.payload.lessonId),
-    );
+    const placedAt = data.outcome?.submittedAt;
+    const existing = saved.filter((t) => {
+      const lesson = data.lessons.find((l) => l.id === t.payload.lessonId);
+      if (t.type === "lesson" && !lesson) return false;
+      // 摸底之前排的、还没开始的任务，按摸底结果重新排
+      return !placedAt || t.createdAt > placedAt || !!t.sessionId || !!lesson?.completedAt;
+    });
+    const stale = saved.filter((t) => !existing.includes(t)).map((t) => t.id);
+    if (stale.length) await tx.delete(dailyTasks).where(inArray(dailyTasks.id, stale));
 
     const used = existing.reduce((s, t) => s + t.estMinutes, 0);
     let left = goal.dailyMinutes - used;
@@ -385,7 +406,9 @@ export async function getTodayPlan(
           .map((l) => ({
             id: l.id,
             minutes: l.estMinutes,
-            priority: l.kpIds.reduce((s, id) => s + (data.priority.get(id) ?? 0), 0),
+            priority:
+              l.kpIds.reduce((s, id) => s + (data.priority.get(id) ?? 0), 0) *
+              (l.advice === "focus" ? FOCUS_BOOST : 1),
           })),
       };
       const drafts = [
@@ -436,6 +459,9 @@ export async function getTodayPlan(
       rest,
       over,
       needBlueprint: exam?.needBlueprint ?? false,
+      /** 刚开始学、还没摸底，提醒先测一下 */
+      suggestPlacement:
+        !over && !data.outcome && !data.mastery.size && data.lessons.every((l) => !l.completedAt),
       tasks: tasks.map((t) => ({
         id: t.id,
         type: t.type,
@@ -453,10 +479,10 @@ export async function getTodayPlan(
               studyDays: goal.spec.studyDays,
               dailyMinutes: goal.dailyMinutes,
               lessons: data.lessons
-                .filter((l) => !l.completedAt)
+                .filter((l) => !l.completedAt && l.advice !== "skip")
                 .map((l) => ({ minutes: l.estMinutes, weight: weightOf(l) })),
               doneWeight: data.lessons
-                .filter((l) => l.completedAt)
+                .filter((l) => l.completedAt || l.advice === "skip")
                 .reduce((s, l) => s + weightOf(l), 0),
             })
           : null,

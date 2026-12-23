@@ -7,8 +7,6 @@ export type ResolvedModel = {
   providerName: string;
   protocol: Protocol;
   baseUrl: string;
-  /** 只能访问公网地址。普通用户填写的接口地址必须限制，否则可以借服务器访问内网 */
-  publicOnly: boolean;
   apiKey: string | null;
   capabilities: ModelCapabilities;
   priceIn: number;

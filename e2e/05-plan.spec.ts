@@ -39,6 +39,9 @@ test("摸底测试：跳过不会的题，看到各模块结果", async ({ page 
   await result.click();
   await expect(page.getByRole("heading", { name: "摸底结果" })).toBeVisible();
   await expect(page.getByText("没有测到")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "可以跳过 0 课" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /重点学 [1-9]\d* 课/ })).toBeVisible();
   await page.getByRole("link", { name: "返回目标" }).click();
   await expect(page.getByRole("button", { name: /摸底/ })).toHaveCount(0);
+  await expect(page.getByText("重点学", { exact: true }).first()).toBeVisible();
 });

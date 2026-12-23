@@ -11,18 +11,20 @@ import type { Summary } from "./summary";
 
 /** 目标和时间范围，作用于下面所有内容。 */
 export function AnalysisFilters({
+  path = "/analysis",
   goals,
   goalId,
   days,
   ranges,
 }: {
+  path?: string;
   goals: { id: string; title: string }[];
   goalId: string;
   days: number;
   ranges: [string, string][];
 }) {
   const router = useRouter();
-  const go = (goal: string, d: string) => router.push(`/analysis?goal=${goal}&days=${d}`);
+  const go = (goal: string, d: string) => router.push(`${path}?goal=${goal}&days=${d}`);
   return (
     <div className="mb-6 flex flex-wrap gap-3">
       <Field label="时间范围">

@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { and, asc, count, desc, eq, gte, sql, sum } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -12,9 +11,9 @@ import {
   users,
 } from "@/db/schema";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { isPublicAddress } from "@/lib/public-fetch";
 import { AppError, notFound } from "@/lib/errors";
 import { probeModel } from "@/llm/gateway";
+import { callsBilledTo, configOwner } from "@/llm/owner";
 import { listProviderModels } from "@/llm/list-models";
 import { loadModels } from "@/llm/routing";
 import { TASKS, TIERS } from "@/llm/task";
@@ -114,8 +113,9 @@ export async function getLlmSettings(userId: string) {
   return { providers, models, routes };
 }
 
-/** ready：有默认模型；demo：默认模型是演示模型 */
+/** 这个用户能用的模型。ready：有默认模型；demo：默认模型是演示模型 */
 export async function getLlmState(userId: string): Promise<"none" | "demo" | "ready"> {
+  const owner = await configOwner(userId);
   const [row] = await getDb()
     .select({ protocol: llmProviders.protocol })
     .from(llmRoutes)
@@ -123,7 +123,7 @@ export async function getLlmState(userId: string): Promise<"none" | "demo" | "re
     .innerJoin(llmProviders, eq(llmModels.providerId, llmProviders.id))
     .where(
       and(
-        eq(llmRoutes.userId, userId),
+        eq(llmRoutes.userId, owner.id),
         eq(llmRoutes.scope, "default"),
         eq(llmProviders.enabled, true),
       ),
@@ -139,24 +139,12 @@ const keyColumns = (apiKey: string | undefined) =>
       ? { apiKeyEnc: null, keyLast4: null }
       : { apiKeyEnc: encrypt(apiKey), keyLast4: apiKey.length >= 12 ? apiKey.slice(-4) : "****" };
 
-/** 普通用户不能填内网地址。域名解析到内网的情况，由发请求时的检查拦住。 */
-async function assertBaseUrl(userId: string, baseUrl: string) {
-  if (!baseUrl) return;
-  const { protocol, hostname } = new URL(baseUrl);
-  if (protocol !== "https:" && protocol !== "http:") throw new AppError("接口地址必须以 http 开头");
-  const host = hostname.replace(/^\[|\]$/g, "");
-  if (
-    host !== "localhost" &&
-    !host.endsWith(".localhost") &&
-    (!isIP(host) || isPublicAddress(host))
-  )
-    return;
-  const [user] = await getDb().select({ role: users.role }).from(users).where(eq(users.id, userId));
-  if (user?.role !== "admin") throw new AppError("只有管理员可以使用本机或内网的模型服务");
+function assertBaseUrl(baseUrl: string) {
+  if (baseUrl && !/^https?:\/\//i.test(baseUrl)) throw new AppError("接口地址必须以 http 开头");
 }
 
 export async function createProvider(userId: string, input: z.infer<typeof providerInput>) {
-  await assertBaseUrl(userId, input.baseUrl);
+  assertBaseUrl(input.baseUrl);
   const { apiKey, ...rest } = input;
   const [row] = await getDb()
     .insert(llmProviders)
@@ -177,7 +165,7 @@ export async function updateProvider(
     .from(llmProviders)
     .where(and(eq(llmProviders.id, id), eq(llmProviders.userId, userId)));
   if (!old) throw notFound("厂商");
-  if (rest.baseUrl !== old.baseUrl) await assertBaseUrl(userId, rest.baseUrl);
+  assertBaseUrl(rest.baseUrl);
   // 换了地址却沿用旧 Key，等于把 Key 发给新地址，要求重新填写
   if (old.apiKeyEnc && apiKey === undefined && old.baseUrl !== rest.baseUrl) {
     throw new AppError("修改接口地址时，需要重新填写 Key");
@@ -198,16 +186,14 @@ export async function deleteProvider(userId: string, id: string) {
 
 export async function listAvailableModels(userId: string, providerId: string) {
   const [row] = await getDb()
-    .select({ p: llmProviders, role: users.role })
+    .select()
     .from(llmProviders)
-    .innerJoin(users, eq(llmProviders.userId, users.id))
     .where(and(eq(llmProviders.id, providerId), eq(llmProviders.userId, userId)));
   if (!row) throw notFound("厂商");
   return listProviderModels({
-    protocol: row.p.protocol,
-    baseUrl: row.p.baseUrl,
-    publicOnly: row.role !== "admin",
-    apiKey: row.p.apiKeyEnc ? decrypt(row.p.apiKeyEnc) : null,
+    protocol: row.protocol,
+    baseUrl: row.baseUrl,
+    apiKey: row.apiKeyEnc ? decrypt(row.apiKeyEnc) : null,
   });
 }
 
@@ -356,12 +342,12 @@ export async function setBudgets(userId: string, input: z.infer<typeof budgetInp
   }
 }
 
-/** 最近 30 天的用量：按任务、模型、日期汇总。 */
+/** 最近 30 天全站的用量：按任务、模型、用户、日期汇总。只给管理员看。 */
 export async function getUsage(userId: string) {
   const db = getDb();
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   const since = new Date(Date.now() - 30 * 86_400_000);
-  const where = and(eq(llmCalls.userId, userId), gte(llmCalls.createdAt, since));
+  const where = and(callsBilledTo(userId), gte(llmCalls.createdAt, since));
   const day = sql<string>`to_char(${llmCalls.createdAt} at time zone ${user.timezone}, 'YYYY-MM-DD')`;
   const totals = {
     calls: count(),
@@ -370,7 +356,7 @@ export async function getUsage(userId: string) {
     tokensOut: sum(llmCalls.tokensOut).mapWith(Number),
     cost: sum(llmCalls.cost).mapWith(Number),
   };
-  const [byTask, byModel, byDay] = await Promise.all([
+  const [byTask, byModel, byUser, byDay] = await Promise.all([
     db
       .select({ key: llmCalls.task, ...totals })
       .from(llmCalls)
@@ -384,11 +370,18 @@ export async function getUsage(userId: string) {
       .groupBy(llmCalls.modelName)
       .orderBy(desc(sum(llmCalls.cost)), desc(count())),
     db
+      .select({ key: users.name, ...totals })
+      .from(llmCalls)
+      .innerJoin(users, eq(llmCalls.userId, users.id))
+      .where(where)
+      .groupBy(users.id)
+      .orderBy(desc(sum(llmCalls.cost)), desc(count())),
+    db
       .select({ key: day.as("day"), ...totals })
       .from(llmCalls)
       .where(where)
       .groupBy(sql`1`)
       .orderBy(sql`1 desc`),
   ]);
-  return { byTask, byModel, byDay };
+  return { byTask, byModel, byUser, byDay };
 }

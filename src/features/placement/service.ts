@@ -6,15 +6,19 @@ import { getGoal } from "@/features/goals/service";
 import type { GoalSpec } from "@/features/goals/spec";
 import { enqueueJob } from "@/features/jobs/service";
 import { isWrong } from "@/features/mistakes/sync";
+import { listLessons } from "@/features/lessons/service";
 import { pickFromBank } from "@/features/practice/select";
 import { createSession, sessionJobKey } from "@/features/practice/service";
 import type { SessionItem } from "@/features/practice/types";
 import { generateQuestions } from "@/features/questions/pipeline";
+import { loadMastery } from "@/features/progress/queries";
 import { loadSyllabus } from "@/features/syllabus/service";
+import { lessonAdvice, loadPlacementOutcome } from "./outcome";
 import { AppError } from "@/lib/errors";
 import { mapLimit } from "@/lib/map-limit";
 
-const TYPES = ["single", "fill", "single", "judge"] as const;
+/** 不用判断题：猜对的可能太大，会把不会的当成会 */
+const TYPES = ["single", "fill"] as const;
 
 const loadPoints = async (syllabusId: string) => {
   const { points, edges, modules } = await loadSyllabus(syllabusId);
@@ -110,25 +114,36 @@ export async function advancePlacement(userId: string, sessionId: string) {
   }
 }
 
-/** 摸底结果：每个模块测了几个、会几个，没测到的保持未知。 */
+/** 摸底结果：每个模块测了几个、会几个，以及哪些课可以跳过、哪些重点学。 */
 export async function placementSummary(userId: string, sessionId: string, goalId: string) {
   const goal = await getGoal(userId, goalId);
-  const [{ modules }, [session], done] = await Promise.all([
+  const [{ modules, edges }, [session], done, mastery, lessons] = await Promise.all([
     loadPoints(goal.syllabusId),
     getDb().select().from(practiceSessions).where(eq(practiceSessions.id, sessionId)),
     getDb().select().from(attempts).where(eq(attempts.sessionId, sessionId)),
+    loadMastery(goalId),
+    listLessons(goalId),
   ]);
+  const outcome = await loadPlacementOutcome(goalId, edges, mastery);
+  const titles = (advice: "skip" | "focus") =>
+    lessons.filter((l) => lessonAdvice(l, outcome) === advice).map((l) => l.title);
   const results = new Map(
     session.items.flatMap((i) => {
       const a = done.find((x) => x.questionId === i.questionId && !x.voided);
       return a ? [[i.kpId, !isWrong(a)] as const] : [];
     }),
   );
-  return modules.map((m) => ({
+  const summary = modules.map((m) => ({
     id: m.id,
     name: m.name,
     total: m.points.length,
     right: m.points.filter((p) => results.get(p.id) === true).map((p) => p.name),
     wrong: m.points.filter((p) => results.get(p.id) === false).map((p) => p.name),
   }));
+  return {
+    modules: summary,
+    skip: titles("skip"),
+    focus: titles("focus"),
+    lessons: lessons.length,
+  };
 }

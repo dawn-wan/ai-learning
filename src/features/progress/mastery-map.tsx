@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import Link from "next/link";
 import { Card, cn } from "@/components/ui";
 import { KP_STATUS, type KpStatus } from "@/core/mastery";
@@ -12,12 +13,18 @@ const STYLE: Record<KpStatus, string> = {
 };
 const ORDER: KpStatus[] = ["mastered", "learning", "due", "weak", "unknown"];
 
+function Point({ href, ...props }: { href?: string } & Omit<ComponentProps<"a">, "href">) {
+  return href ? <Link href={href} {...props} /> : <span {...props} />;
+}
+
 /** 知识点掌握图。点击知识点进入专项练习。 */
 export function MasteryMap({
   goalId,
   modules,
   mastery,
+  readOnly,
 }: {
+  readOnly?: boolean;
   goalId: string;
   modules: { id: string; name: string; points: { id: string; name: string }[] }[];
   mastery: Map<string, KpMastery>;
@@ -44,8 +51,8 @@ export function MasteryMap({
                 const state = mastery.get(p.id);
                 return (
                   <li key={p.id}>
-                    <Link
-                      href={`/goals/${goalId}/practice?kp=${p.id}`}
+                    <Point
+                      href={readOnly ? undefined : `/goals/${goalId}/practice?kp=${p.id}`}
                       title={
                         state
                           ? `掌握度 ${Math.round(state.mastery * 100)}%，作答 ${state.attemptCount} 次`
@@ -55,7 +62,7 @@ export function MasteryMap({
                     >
                       {p.name}
                       <span className="ml-2 text-xs opacity-80">{KP_STATUS[s]}</span>
-                    </Link>
+                    </Point>
                   </li>
                 );
               })}

@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { getTableColumns, getTableName, is, sql, type SQL } from "drizzle-orm";
+import { eq, getTableColumns, getTableName, is, sql, type SQL } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb, schema } from "@/db";
@@ -14,6 +14,7 @@ import { startPractice } from "@/features/practice/service";
 import { ask } from "@/features/tutor/service";
 import { createTestGoal, demoSpec } from "@/test-goal";
 import { answerAll } from "@/test-practice";
+import { clearRateLimit } from "@/lib/rate-limit";
 import { createTestQueue } from "@/worker/test-queue";
 import type { CurrentUser } from "@/features/auth/service";
 
@@ -51,8 +52,10 @@ let own: Awaited<ReturnType<typeof createTestGoal>>;
 beforeAll(async () => {
   const g = await createTestGoal(queue, { title: SECRET });
   own = await createTestGoal(queue);
-  a = { id: g.userId, name: "甲", role: "user" };
+  // 甲是管理员，才有模型配置可以被越权访问
+  a = { id: g.userId, name: "甲", role: "admin" };
   b = { id: own.userId, name: "乙", role: "user" };
+  await setRole("user");
   const [lesson] = await listLessons(g.goalId);
   await openLesson(a.id, lesson.id);
   const material = await addMaterial(a.id, g.goalId, {
@@ -121,6 +124,12 @@ beforeAll(async () => {
   });
 }, 60_000);
 afterAll(closeDb);
+
+/** 切换乙的角色 */
+async function setRole(role: CurrentUser["role"]) {
+  b.role = role;
+  await getDb().update(schema.users).set({ role }).where(eq(schema.users.id, b.id));
+}
 
 const kp = { name: "x", description: "", requirement: "", importance: 3, estMinutes: 20 };
 const model = { modelId: "x" };
@@ -216,19 +225,18 @@ const foreign: Record<string, (() => unknown)[]> = {
     () => ({ context: { sessionId: ids.practice, questionId: ids.questions }, text: "x" }),
   ],
   "POST tutor/mistake": [() => ({ sessionId: ids.practice, questionId: ids.questions })],
-  "PUT users/[id]/password": [() => ({ password: "newpassword" })],
-  "PUT auth/registration": [() => ({ open: true })],
+};
+/** 只有管理员能用 */
+const adminOnly: Record<string, unknown> = {
+  "POST users": { username: "新用户", password: "newpassword" },
+  "PUT users/[id]/password": { password: "newpassword" },
+  "PUT auth/registration": { open: true },
+  "PUT llm/budget": { day: 1, month: null },
+  "POST llm/demo": null,
+  "POST llm/providers": provider,
 };
 /** 只操作当前用户自己的数据，入参里没有任何 id */
-const ownOnly = [
-  "POST goals",
-  "POST goals/clarify",
-  "POST goals/draft",
-  "PUT llm/budget",
-  "POST llm/demo",
-  "POST llm/providers",
-  "PUT auth/password",
-];
+const ownOnly = ["POST goals", "POST goals/clarify", "POST goals/draft", "PUT auth/password"];
 const noLogin = ["POST auth/login", "POST auth/logout", "POST auth/register", "POST auth/setup"];
 
 const query: Record<string, () => string> = {
@@ -298,35 +306,58 @@ vi.mock("@/ocr/models", () => ({ ocrReady: () => true }));
 describe("接口", () => {
   it("每个接口都已登记", () => {
     expect(routes.map((r) => r.key).sort()).toEqual(
-      [...Object.keys(foreign), ...ownOnly, ...noLogin].sort(),
+      [...Object.keys(foreign), ...Object.keys(adminOnly), ...ownOnly, ...noLogin].sort(),
     );
   });
 
   it("没有登录时全部拒绝", async () => {
     current.user = null;
     for (const { key, path } of routes.filter((r) => !noLogin.includes(r.key))) {
-      expect((await request(key, path, foreign[key]?.[0]())).status, key).toBe(401);
+      expect((await request(key, path, foreign[key]?.[0]() ?? adminOnly[key])).status, key).toBe(
+        401,
+      );
     }
   });
 
-  it("乙拿甲的 id 访问全部被拒绝，甲的数据没有任何变化", async () => {
-    const before = await snapshot();
-    expect(JSON.stringify(before)).toContain(SECRET);
-    expect(Object.entries(before).filter(([, v]) => v.length).length).toBeGreaterThan(20);
+  it("普通用户用不了管理功能，也动不了模型配置", async () => {
     current.user = b;
-    for (const [key, bodies] of Object.entries(foreign)) {
-      for (const body of bodies) {
-        const res = await request(key, key.split(" ")[1], body());
-        const text = await res.text();
-        const rejected = [403, 404].includes(res.status) || text.includes("知识点不属于这个目标");
-        // 其他错误说明请求在归属校验之前就失败了，没有真正测到
-        expect.soft(rejected, `${key} → ${res.status} ${text.slice(0, 200)}`).toBe(true);
-        expect(text, key).not.toContain(SECRET);
-      }
+    const llm = Object.entries(foreign).filter(([key]) => key.includes(" llm/"));
+    expect(llm.length).toBeGreaterThan(5);
+    for (const [key, body] of [
+      ...Object.entries(adminOnly),
+      ...llm.map(([k, [f]]) => [k, f()] as const),
+    ]) {
+      expect((await request(key, key.split(" ")[1], body)).status, key).toBe(403);
     }
-    await queue.drain();
-    expect(await snapshot()).toEqual(before);
   });
+
+  // 管理员也不能用普通接口碰别人的数据，只能从「用户」页查看
+  it.each(["user", "admin"] as const)(
+    "乙拿甲的 id 访问全部被拒绝，甲的数据没有任何变化（乙是 %s）",
+    async (role) => {
+      await setRole(role);
+      // 两种角色各跑一遍全部接口，次数会超过限流
+      clearRateLimit(`all:${b.id}`);
+      clearRateLimit(`model:${b.id}`);
+      const before = await snapshot();
+      expect(JSON.stringify(before)).toContain(SECRET);
+      expect(Object.entries(before).filter(([, v]) => v.length).length).toBeGreaterThan(20);
+      current.user = b;
+      for (const [key, bodies] of Object.entries(foreign)) {
+        for (const body of bodies) {
+          const res = await request(key, key.split(" ")[1], body());
+          const text = await res.text();
+          const rejected = [403, 404].includes(res.status) || text.includes("知识点不属于这个目标");
+          // 其他错误说明请求在归属校验之前就失败了，没有真正测到
+          expect.soft(rejected, `${key} → ${res.status} ${text.slice(0, 200)}`).toBe(true);
+          expect(text, key).not.toContain(SECRET);
+        }
+      }
+      await queue.drain();
+      expect(await snapshot()).toEqual(before);
+      await setRole("user");
+    },
+  );
 
   it("对照：甲自己可以读取，说明上面用的 id 都是真的", async () => {
     current.user = a;
@@ -401,9 +432,29 @@ describe("页面", () => {
     current.user = b;
     for (const f of pages) {
       const r = await outcome(f);
-      if (f.includes("[id]")) expect(r.error, f).toContain(NOT_FOUND);
+      const hidden = f.includes("[id]") || /^settings\/(models|usage|users)/.test(f);
+      if (hidden) expect(r.error, f).toContain(NOT_FOUND);
       expect(r.html, f).not.toContain(SECRET);
     }
+  });
+
+  it("管理员能在「用户」页看到别人的作答，普通用户和不存在的用户是 404", async () => {
+    const f = "settings/users/[id]/page.tsx";
+    const open = async (id: string) => {
+      const mine = ids.users;
+      ids.users = id;
+      try {
+        return await outcome(f);
+      } finally {
+        ids.users = mine;
+      }
+    };
+    await setRole("admin");
+    current.user = b;
+    expect((await open(a.id)).html).toContain(SECRET);
+    expect((await open(crypto.randomUUID())).error).toContain(NOT_FOUND);
+    await setRole("user");
+    expect((await open(a.id)).error).toContain(NOT_FOUND);
   });
 
   it("对照：甲能看到自己的内容", async () => {

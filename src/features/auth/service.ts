@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, isNull, lt, ne } from "drizzle-orm";
+import { and, eq, isNull, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { DEFAULT_USER_ID } from "@/db/default-user";
@@ -136,6 +136,10 @@ export async function registrationOpen(): Promise<boolean> {
 export async function register(input: z.infer<typeof accountInput>): Promise<string> {
   rateLimit("register", 20, 60 * MINUTE);
   if (!(await registrationOpen())) throw new AppError("没有开放注册，请联系管理员", 403);
+  return createSession((await insertUser(input)).id);
+}
+
+async function insertUser(input: z.infer<typeof accountInput>) {
   const [row] = await getDb()
     .insert(users)
     .values({
@@ -146,7 +150,13 @@ export async function register(input: z.infer<typeof accountInput>): Promise<str
     .onConflictDoNothing()
     .returning({ id: users.id });
   if (!row) throw new AppError("用户名已被使用", 409);
-  return createSession(row.id);
+  return row;
+}
+
+/** 管理员直接添加普通用户，不受是否开放注册影响。 */
+export async function createUser(adminId: string, input: z.infer<typeof accountInput>) {
+  await assertAdmin(adminId);
+  return insertUser(input);
 }
 
 /** 修改密码后，其他设备需要重新登录。 */
@@ -172,7 +182,7 @@ export async function changePassword(
   });
 }
 
-async function assertAdmin(userId: string) {
+export async function assertAdmin(userId: string) {
   const [user] = await getDb().select({ role: users.role }).from(users).where(eq(users.id, userId));
   if (user?.role !== "admin") throw new AppError("只有管理员可以操作", 403, "forbidden");
 }
@@ -190,15 +200,6 @@ export async function setRegistration(userId: string, allowRegister: boolean) {
       .set({ settings: { ...row.settings, allowRegister } })
       .where(eq(users.id, DEFAULT_USER_ID));
   });
-}
-
-/** 管理员只能看到账号本身，看不到别人的学习数据。 */
-export async function listUsers(userId: string) {
-  await assertAdmin(userId);
-  return getDb()
-    .select({ id: users.id, name: users.name, role: users.role, createdAt: users.createdAt })
-    .from(users)
-    .orderBy(asc(users.createdAt));
 }
 
 /** 别人忘记密码时由管理员重设，之后对方需要重新登录。 */

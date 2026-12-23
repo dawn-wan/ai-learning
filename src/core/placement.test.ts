@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextProbe, PLACEMENT, type Probe } from "./placement";
+import { knownPoints, nextProbe, PLACEMENT, type Probe } from "./placement";
 
 /** 6 个模块，每个模块 8 个知识点依次为前置 */
 const points = Array.from({ length: 48 }, (_, i) => ({
@@ -52,5 +52,23 @@ describe("摸底选题", () => {
       probes.push({ ...n, correct: true });
     }
     expect(probes).toHaveLength(3);
+  });
+});
+
+describe("已经会的知识点", () => {
+  const right = (kpId: string, difficulty = 3): Probe => ({ kpId, difficulty, correct: true });
+  const wrong = (kpId: string): Probe => ({ kpId, difficulty: 3, correct: false });
+  const known = (...probes: Probe[]) => [...knownPoints(edges, probes)].sort();
+
+  it("做对的和它的前置都算会，后面的不算", () => {
+    expect(known(right("p2"))).toEqual(["p0", "p1", "p2"]);
+  });
+  it("没做对的不算，也不通过它往前推断；直接做对的前置仍然算", () => {
+    expect(known(right("p3"), wrong("p1"))).toEqual(["p2", "p3"]);
+    expect(known(right("p3"), wrong("p1"), right("p0"))).toEqual(["p0", "p2", "p3"]);
+  });
+  it("简单题做对不算会", () => {
+    expect(known(right("p2", 2))).toEqual([]);
+    expect(known()).toEqual([]);
   });
 });

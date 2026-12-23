@@ -1,9 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeDb, getDb } from "@/db";
-import { users } from "@/db/schema";
+import { closeDb } from "@/db";
 import { createProvider, listAvailableModels } from "@/features/llm-settings/service";
 import { createTestUser } from "@/test-utils";
 
@@ -100,13 +98,5 @@ describe("获取模型列表", () => {
     reply = { status: 302, location: `${base}/elsewhere` };
     await expect((await list("anthropic")).get()).rejects.toThrow("没有返回模型列表");
     expect(seen).toHaveLength(1);
-  });
-
-  it("普通用户的请求到不了内网", async () => {
-    reply = { status: 200, body: { data: [] } };
-    const { userId, get } = await list();
-    await getDb().update(users).set({ role: "user" }).where(eq(users.id, userId));
-    await expect(get()).rejects.toThrow("内网");
-    expect(seen).toHaveLength(0);
   });
 });

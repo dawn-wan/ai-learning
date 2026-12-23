@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, Card, cn, Notice, type Tone } from "@/components/ui";
 import { daysBetween } from "@/lib/time";
+import { PlacementPrompt } from "@/features/placement/placement-prompt";
 import type { TodayPlan } from "./service";
 import { PlanButton, StartTask } from "./task-actions";
 import { TASK_TYPES, type TaskType } from "./types";
@@ -69,6 +70,11 @@ export function GoalPlan({ plan }: { plan: TodayPlan }) {
           </Notice>
         </div>
       )}
+      {plan.suggestPlacement && (
+        <div className="mt-3">
+          <PlacementPrompt goalId={plan.goalId} />
+        </div>
+      )}
       {plan.over ? (
         <p className="mt-4 text-sm text-muted">考试日期已到，不再安排任务。可以归档这个目标。</p>
       ) : plan.rest ? (
@@ -78,7 +84,7 @@ export function GoalPlan({ plan }: { plan: TodayPlan }) {
         </div>
       ) : !tasks.length ? (
         <p className="mt-4 text-sm text-muted">
-          没有需要安排的内容：课程都学完了，也没有到期的复习。
+          没有需要安排的内容：要学的课都学完了，也没有到期的复习。
         </p>
       ) : (
         <>

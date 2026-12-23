@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { findSessionUser, needsSetup, type CurrentUser } from "@/features/auth/service";
 import { readSessionToken } from "./session-cookie";
@@ -12,6 +12,12 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 /** 页面用：没有登录就转到登录页。接口的登录检查在 api() 里。 */
 export async function requireUser(): Promise<CurrentUser> {
   return (await getCurrentUser()) ?? redirect((await needsSetup()) ? "/setup" : "/login");
+}
+
+/** 只给管理员看的页面。其他人当作不存在。 */
+export async function requireAdmin(): Promise<CurrentUser> {
+  const user = await requireUser();
+  return user.role === "admin" ? user : notFound();
 }
 
 export const getCurrentUserId = async () => (await requireUser()).id;

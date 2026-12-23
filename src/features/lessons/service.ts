@@ -48,6 +48,9 @@ export function listLessons(goalId: string) {
       sort: lessons.sort,
       estMinutes: lessons.estMinutes,
       completedAt: lessons.completedAt,
+      kpIds: sql<
+        string[]
+      >`array(select lk.kp_id from lesson_kps lk where lk.lesson_id = ${lessons}.id)`,
       // 单表查询的字段里，${lessons.id} 会变成不带表名的 "id"，在子查询里指向别的表，所以写成 ${lessons}.id
       moduleId: sql<string>`(select kp.parent_id from lesson_kps lk join knowledge_points kp on kp.id = lk.kp_id where lk.lesson_id = ${lessons}.id limit 1)`,
     })

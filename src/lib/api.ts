@@ -7,6 +7,8 @@ import { rateLimit } from "./rate-limit";
 
 z.config(z.locales.zhCN());
 
+/** model：会调用模型，限流更严。admin：只有管理员可以用 */
+type Options = { model?: boolean; admin?: boolean };
 type Handler<P> = (req: Request, ctx: { params: Promise<P> }) => Promise<Response>;
 type PublicCtx<B, P> = { body: B; params: P; req: Request };
 type Ctx<B, P> = PublicCtx<B, P> & { userId: string };
@@ -17,12 +19,12 @@ export const LIMITS = { all: 600, model: 40 };
 
 /**
  * 接口统一外壳：校验来源和登录、限流、校验入参、把错误转成可读的 JSON。
- * 会调用模型的接口加 model: true，限制更严。
+ * 会调用模型的接口加 model: true；只给管理员用的加 admin: true。
  */
 export function api<P = Record<string, never>, S extends z.ZodType = z.ZodUndefined>(
   schema: S | null,
   fn: (ctx: Ctx<z.infer<S>, P>) => Promise<unknown>,
-  opts: { model?: boolean } = {},
+  opts: Options = {},
 ): Handler<P> {
   return handle(schema, true, opts, (ctx, user) => fn({ ...ctx, userId: user!.id }));
 }
@@ -38,7 +40,7 @@ export function publicApi<S extends z.ZodType = z.ZodUndefined>(
 function handle<P, S extends z.ZodType>(
   schema: S | null,
   needLogin: boolean,
-  opts: { model?: boolean },
+  opts: Options,
   fn: (ctx: PublicCtx<z.infer<S>, P>, user: CurrentUser | null) => Promise<unknown>,
 ): Handler<P> {
   return async (req, ctx) => {
@@ -47,6 +49,9 @@ function handle<P, S extends z.ZodType>(
       const user = needLogin ? await getCurrentUser() : null;
       if (needLogin) {
         if (!user) throw new AppError("请先登录", 401, "unauthenticated");
+        if (opts.admin && user.role !== "admin") {
+          throw new AppError("只有管理员可以操作", 403, "forbidden");
+        }
         rateLimit(`all:${user.id}`, LIMITS.all, MINUTE);
         if (opts.model) rateLimit(`model:${user.id}`, LIMITS.model, MINUTE);
       }

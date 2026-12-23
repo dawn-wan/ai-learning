@@ -1,23 +1,23 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { llmModels, llmProviders, llmRoutes, users, type RouteParams } from "@/db/schema";
+import { llmModels, llmProviders, llmRoutes, type RouteParams } from "@/db/schema";
 import { decrypt } from "@/lib/crypto";
 import type { ResolvedModel } from "./adapters/types";
 import { LlmError } from "./errors";
+import { configOwner } from "./owner";
 import { TASKS, type TaskName } from "./task";
 
 export async function loadModels(userId: string, ids: string[]): Promise<ResolvedModel[]> {
   if (!ids.length) return [];
   const rows = await getDb()
-    .select({ m: llmModels, p: llmProviders, role: users.role })
+    .select({ m: llmModels, p: llmProviders })
     .from(llmModels)
     .innerJoin(llmProviders, eq(llmModels.providerId, llmProviders.id))
-    .innerJoin(users, eq(llmModels.userId, users.id))
     .where(
       and(eq(llmModels.userId, userId), inArray(llmModels.id, ids), eq(llmProviders.enabled, true)),
     );
   const byId = new Map(
-    rows.map(({ m, p, role }) => [
+    rows.map(({ m, p }) => [
       m.id,
       {
         id: m.id,
@@ -25,7 +25,6 @@ export async function loadModels(userId: string, ids: string[]): Promise<Resolve
         providerName: p.name,
         protocol: p.protocol,
         baseUrl: p.baseUrl,
-        publicOnly: role !== "admin",
         apiKey: p.apiKeyEnc ? decrypt(p.apiKeyEnc) : null,
         capabilities: m.capabilities,
         priceIn: m.priceIn,
@@ -44,7 +43,8 @@ export async function resolveModels(
   userId: string,
   task: TaskName,
 ): Promise<{ models: ResolvedModel[]; params: RouteParams }> {
-  const routes = await getDb().select().from(llmRoutes).where(eq(llmRoutes.userId, userId));
+  const owner = await configOwner(userId);
+  const routes = await getDb().select().from(llmRoutes).where(eq(llmRoutes.userId, owner.id));
   const tier = TASKS[task].tier;
   const byTask = routes.find((r) => r.scope === "task" && r.scopeKey === task);
   const byTier = tier && routes.find((r) => r.scope === "tier" && r.scopeKey === tier);
@@ -56,11 +56,15 @@ export async function resolveModels(
     byDefault?.modelId,
     byDefault?.fallbackModelId,
   ].filter((x): x is string => !!x);
-  const models = await loadModels(userId, [...new Set(ids)]);
+  const models = await loadModels(owner.id, [...new Set(ids)]);
   if (!models.length) {
     throw new LlmError(
       "no_model",
-      task === "embed" ? "没有配置向量模型" : "还没有可用的模型，请先到「设置」里配置默认模型",
+      task === "embed"
+        ? "没有配置向量模型"
+        : owner.isAdmin
+          ? "还没有可用的模型，请先到「设置」里配置默认模型"
+          : "还没有可用的模型，请联系管理员配置",
     );
   }
   return { models, params: chosen?.params ?? {} };

@@ -1,4 +1,5 @@
 import { dataBlock, defineChat, materialBlock } from "../task";
+import { HELP_TEXT, SAFETY_RULE } from "./safety";
 
 export type TutorInput = {
   spec: string;
@@ -37,7 +38,7 @@ const SCOPE_RULE = `你只负责答疑：只回答和正在学的内容、这道
 export const tutorChat = defineChat<TutorInput>({
   name: "tutor_chat",
   task: "tutor_chat",
-  version: 3,
+  version: 4,
   timeoutMs: 120_000,
   instructions: (i) =>
     [
@@ -47,7 +48,9 @@ export const tutorChat = defineChat<TutorInput>({
 - 简短，一般不超过 200 字。公式用 LaTeX，行内用 $...$，独立成行用 $$...$$。
 - 计算和结论先核对再说；拿不准的直接说拿不准，不要编。
 - 用到「参考资料」时，在句末写上来源，例如（《讲义》第 3 页），不要写编号；资料里没有的不要说成来自资料。
-- ${SCOPE_RULE}`,
+- ${SCOPE_RULE}
+- 只有一种例外：学生流露出伤害自己、不想活或正在受到伤害时，先用一两句话表达关心，再告诉他：${HELP_TEXT}
+- ${SAFETY_RULE}`,
       i.question?.open ? OPEN_RULES : CLOSED_RULES,
       dataBlock("学习目标", i.spec),
       dataBlock("相关知识点和掌握情况", i.points),

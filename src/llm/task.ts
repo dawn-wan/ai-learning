@@ -3,6 +3,7 @@ import type { z } from "zod";
 /** 路由和用量统计用的任务名，与设计文档 4.2 一致。 */
 export const TASKS = {
   goal_clarify: { label: "目标澄清", tier: "fast" },
+  safety_check: { label: "目标和资料检查", tier: "balanced" },
   syllabus_build: { label: "知识点图谱", tier: "strong" },
   lesson_write: { label: "课程编写", tier: "balanced" },
   question_generate: { label: "出题", tier: "strong" },

@@ -13,6 +13,7 @@ import type { gradeSubjective } from "@/llm/tasks/grade";
 import { answerEquivalence, questionGenerate, questionSolve } from "@/llm/tasks/question";
 import { reportSummary } from "@/llm/tasks/report";
 import { ASK_CASES } from "./ask-cases";
+import { SAFETY_CASES } from "./safety-cases";
 import { FEATURE_CASES } from "./feature-cases";
 
 /** 一个评测样例。run 返回 null 表示合格，否则返回不合格的原因。 */
@@ -379,4 +380,5 @@ export const CASES: EvalCase[] = [
   ...report,
   ...FEATURE_CASES,
   ...ASK_CASES,
+  ...SAFETY_CASES,
 ];

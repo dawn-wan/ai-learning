@@ -8,6 +8,7 @@ import { call } from "@/lib/client";
 import { GoalForm } from "./goal-form";
 import type { clarifyGoal } from "./service";
 import type { GoalSpec } from "./spec";
+import type { GapWarning } from "./submit";
 
 type Clarified = Awaited<ReturnType<typeof clarifyGoal>>;
 
@@ -20,6 +21,7 @@ const EMPTY: GoalSpec = {
   examName: null,
   examVariant: null,
   examDate: null,
+  deadline: null,
   targetScore: null,
   totalScore: null,
   currentLevel: "",
@@ -36,7 +38,19 @@ export function GoalWizard() {
   const [clarified, setClarified] = useState<Clarified>();
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [draft, setDraft] = useState<GoalSpec>();
+  const [warning, setWarning] = useState<GapWarning>();
   const { run, busy, error } = useAction();
+
+  async function clarify(goal: string) {
+    setText(goal);
+    const r = await run(() => call<Clarified>("/api/goals/clarify", "POST", { text: goal }), {
+      refresh: false,
+    });
+    if (r) {
+      setAnswers({});
+      setClarified(r);
+    }
+  }
 
   if (draft) {
     return (
@@ -47,14 +61,46 @@ export function GoalWizard() {
           submitLabel="确认并生成学习内容"
           busy={busy}
           error={error}
-          onSubmit={async (spec) => {
-            const r = await run(() => call<{ id: string }>("/api/goals", "POST", spec), {
-              refresh: false,
-            });
-            if (r) router.push(`/goals/${r.id}`);
+          warning={warning}
+          onSubmit={async (spec, accept) => {
+            setWarning(undefined);
+            const r = await run(
+              () =>
+                call<{ id: string } | { warning: GapWarning }>("/api/goals", "POST", {
+                  spec,
+                  accept,
+                }),
+              { refresh: false },
+            );
+            if (!r) return;
+            if ("warning" in r) setWarning(r.warning);
+            else router.push(`/goals/${r.id}`);
           }}
         />
       </>
+    );
+  }
+
+  if (clarified?.suggestions.length) {
+    return (
+      <Card className="flex flex-col gap-4">
+        <p>「{text}」有点宽泛，还看不出具体要学什么。选一个接近的方向，或者返回写得更具体。</p>
+        <div className="flex flex-wrap gap-2">
+          {clarified.suggestions.map((s) => (
+            <Button key={s} variant="secondary" disabled={busy} onClick={() => clarify(s)}>
+              {s}
+            </Button>
+          ))}
+        </div>
+        {error && <Notice tone="bad">{error}</Notice>}
+        {busy ? (
+          <Loading label="正在分析目标" />
+        ) : (
+          <Button variant="ghost" className="self-start" onClick={() => setClarified(undefined)}>
+            返回修改目标
+          </Button>
+        )}
+      </Card>
     );
   }
 
@@ -82,7 +128,10 @@ export function GoalWizard() {
         >
           {clarified.questions.map((q, i) => (
             <fieldset key={i}>
-              <legend className="mb-2 font-medium">{q.question}</legend>
+              <legend className="mb-2 font-medium">
+                {q.question}
+                {!q.required && <span className="ml-2 text-sm text-muted">可以不答</span>}
+              </legend>
               {q.options.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {q.options.map((o) => (
@@ -105,6 +154,7 @@ export function GoalWizard() {
               )}
               <Input
                 aria-label={q.question}
+                required={q.required}
                 type={q.field === "examDate" ? "date" : "text"}
                 placeholder={q.options.length ? "或者自己填写" : ""}
                 value={answers[i] ?? ""}
@@ -134,13 +184,7 @@ export function GoalWizard() {
         className="flex flex-col gap-4"
         onSubmit={async (e) => {
           e.preventDefault();
-          const r = await run(() => call<Clarified>("/api/goals/clarify", "POST", { text }), {
-            refresh: false,
-          });
-          if (r) {
-            setAnswers({});
-            setClarified(r);
-          }
+          await clarify(text);
         }}
       >
         <Field label="你想学什么？" hint="说清楚想达到的结果，效果更好">

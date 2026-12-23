@@ -16,7 +16,7 @@ export default async function EditGoalPage({ params }: PageProps<"/goals/[id]/ed
         title="修改目标"
         description="已经生成的知识点和课程不会改变；之后新生成的内容按新目标来。"
       />
-      <EditGoal id={id} spec={goal.spec} />
+      <EditGoal id={id} spec={{ ...goal.spec, deadline: goal.spec.deadline ?? null }} />
     </>
   );
 }

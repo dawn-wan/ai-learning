@@ -7,7 +7,8 @@ import { AppError, notFound } from "@/lib/errors";
 import { localDate } from "@/lib/time";
 import { runTask } from "@/llm/gateway";
 import { goalClarify, goalFinalize } from "@/llm/tasks/goal";
-import { GAOKAO_VARIANTS, isGaokao, type GoalSpec, type goalSpecSchema } from "./spec";
+import { reviewGoal } from "./safety";
+import { GAOKAO_VARIANTS, isGaokao, type GoalSpec } from "./spec";
 
 export async function today(userId: string): Promise<string> {
   const [u] = await getDb().select({ tz: users.timezone }).from(users).where(eq(users.id, userId));
@@ -18,8 +19,15 @@ export const clarifyInput = z.object({
   text: z.string().trim().min(2, "请说说你想学什么").max(500),
 });
 
+/** 不知道就没法安排内容的问题，必须回答 */
+const REQUIRED = new Set(["examVariant", "examDate", "targetScore", "currentLevel", "scope"]);
+
 export async function clarifyGoal(userId: string, text: string) {
-  const r = await runTask(userId, goalClarify, { text, today: await today(userId) });
+  const date = await today(userId);
+  const [{ suggestions }, r] = await Promise.all([
+    reviewGoal(userId, text),
+    runTask(userId, goalClarify, { text, today: date }),
+  ]);
   // 卷别是硬性要求，不依赖模型是否想起来问
   const gaokao = r.type === "exam" && isGaokao(text + r.examName);
   const others = r.questions.filter((q) => q.field !== "examVariant");
@@ -30,7 +38,13 @@ export async function clarifyGoal(userId: string, text: string) {
         options: GAOKAO_VARIANTS,
       }
     : r.questions.find((q) => q.field === "examVariant");
-  return { ...r, questions: [...(variant ? [variant] : []), ...others].slice(0, 5) };
+  const questions = [...(variant ? [variant] : []), ...others].slice(0, 5);
+  return {
+    ...r,
+    /** 目标太空泛时给出的具体方向，选了才能继续 */
+    suggestions,
+    questions: questions.map((q) => ({ ...q, required: REQUIRED.has(q.field) })),
+  };
 }
 
 export const finalizeInput = clarifyInput.extend({
@@ -60,6 +74,7 @@ export async function draftGoal(
     examName: exam ? r.examName || null : null,
     examVariant: exam ? answered || r.examVariant || null : null,
     examDate: exam && /^\d{4}-\d{2}-\d{2}$/.test(r.examDate) ? r.examDate : null,
+    deadline: !exam && /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? r.deadline : null,
     targetScore: exam && r.targetScore > 0 ? r.targetScore : null,
     totalScore: exam && r.totalScore > 0 ? r.totalScore : null,
     currentLevel: r.currentLevel,
@@ -70,7 +85,7 @@ export async function draftGoal(
   };
 }
 
-const specColumns = (spec: z.infer<typeof goalSpecSchema>) => ({
+const specColumns = (spec: GoalSpec) => ({
   type: spec.type,
   title: spec.title,
   spec,
@@ -82,9 +97,9 @@ const specColumns = (spec: z.infer<typeof goalSpecSchema>) => ({
 export const syllabusJobKey = (goalId: string) => `syllabus:${goalId}`;
 
 export async function createGoal(userId: string, spec: GoalSpec) {
-  if (spec.examDate && spec.examDate <= (await today(userId))) {
-    throw new AppError("考试日期必须在今天之后");
-  }
+  const now = await today(userId);
+  if (spec.examDate && spec.examDate <= now) throw new AppError("考试日期必须在今天之后");
+  if (spec.deadline && spec.deadline <= now) throw new AppError("完成日期必须在今天之后");
   const goalId = await getDb().transaction(async (tx) => {
     const [s] = await tx
       .insert(syllabi)
@@ -104,6 +119,10 @@ export async function updateGoal(userId: string, id: string, spec: GoalSpec) {
   const goal = await getGoal(userId, id);
   if (spec.examDate && spec.examDate !== goal.examDate && spec.examDate <= (await today(userId))) {
     throw new AppError("考试日期必须在今天之后");
+  }
+  const { deadline } = spec;
+  if (deadline && deadline !== goal.spec.deadline && deadline <= (await today(userId))) {
+    throw new AppError("完成日期必须在今天之后");
   }
   await getDb().update(goals).set(specColumns(spec)).where(eq(goals.id, id));
 }

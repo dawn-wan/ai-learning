@@ -3,6 +3,7 @@ import { CAUSE_KEYS, CAUSES, type Cause } from "@/core/causes";
 import { checkDraft } from "@/features/questions/rules";
 import { QUESTION_TYPES, type QuestionType, type VariantLevel } from "@/features/questions/types";
 import { dataBlock, defineTask, materialBlock, REFS_RULE } from "../task";
+import { SAFETY_RULE } from "./safety";
 
 const draftSchema = z.object({
   stem: z.string(),
@@ -171,7 +172,7 @@ function demoDraft(input: GenerateInput, n: number): QuestionDraft {
 export const questionGenerate = defineTask({
   name: "question_generate",
   task: "question_generate",
-  version: 4,
+  version: 5,
   timeoutMs: 240_000,
   schema: z.object({ questions: z.array(draftSchema).min(1).max(10) }),
   // 有能用的就收下，不能用的由出题流水线淘汰；全都不能用才要求修正
@@ -196,7 +197,8 @@ export const questionGenerate = defineTask({
 - 解析和提示里不要用 A、B、C、D 指代选项，因为选项顺序会被打乱；也不要出「以上都对」这类选项。
 - 参考资料里的例题和习题不要原样照搬，要换数据或情境；题干必须自己完整，不能写「根据资料」。
 - 不要照搬真题，不要写成某年某卷的题。
-- 几道题之间、和已有的题之间，考查角度或情境要有区别。`,
+- 几道题之间、和已有的题之间，考查角度或情境要有区别。
+- ${SAFETY_RULE}`,
   prompt: (i: GenerateInput) =>
     [
       dataBlock("学习目标", i.spec),

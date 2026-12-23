@@ -65,6 +65,7 @@ describe("解答录入的题目", () => {
   it("没有唯一答案的问题不比对两次结果", async () => {
     setMock("question_explain", () => ({
       reject: false,
+      concern: "none",
       problem: "",
       points: ["单调性"],
       approach: "从图象的升降理解",

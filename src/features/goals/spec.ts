@@ -18,6 +18,8 @@ export const goalSpecSchema = z
     examName: z.string().trim().max(80).nullable(),
     examVariant: z.string().trim().max(80).nullable(),
     examDate: dateString.nullable(),
+    /** 不是考试的目标希望完成的日期，只用来估算时间够不够 */
+    deadline: dateString.nullable(),
     targetScore: z.number().positive().nullable(),
     totalScore: z.number().positive().nullable(),
     currentLevel: z.string().trim().min(1, "请描述当前水平").max(500),
@@ -46,7 +48,8 @@ export const goalSpecSchema = z
     }
   });
 
-export type GoalSpec = z.infer<typeof goalSpecSchema>;
+/** limits：安全检查给出的限定范围，由服务器写入，用户提交的会被忽略 */
+export type GoalSpec = z.infer<typeof goalSpecSchema> & { limits?: string };
 
 /** 给提示词用的目标说明，只含和内容生成有关的字段。 */
 export function describeSpec(s: GoalSpec): string {
@@ -59,6 +62,7 @@ export function describeSpec(s: GoalSpec): string {
     `当前水平：${s.currentLevel}`,
     `讲解详细程度：${DETAIL_LEVELS[s.detailLevel]}`,
     s.notes && `其他要求：${s.notes}`,
+    s.limits && `安全要求：${s.limits}`,
   ]
     .filter(Boolean)
     .join("\n");

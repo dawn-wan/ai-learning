@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Badge, Card, cn, Notice, type Tone } from "@/components/ui";
 import { daysBetween } from "@/lib/time";
 import { PlacementPrompt } from "@/features/placement/placement-prompt";
+import type { TargetGap } from "@/features/exams/target";
+import { TargetGapNotice } from "@/features/exams/target-gap";
 import type { TodayPlan } from "./service";
 import { PlanButton, StartTask } from "./task-actions";
 import { TASK_TYPES, type TaskType } from "./types";
@@ -20,7 +22,7 @@ const hours = (minutes: number) =>
   minutes < 90 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`;
 
 /** 一个目标今天的安排。 */
-export function GoalPlan({ plan }: { plan: TodayPlan }) {
+export function GoalPlan({ plan, gap }: { plan: TodayPlan; gap: TargetGap | null }) {
   const { tasks, feasibility: f } = plan;
   const next = tasks.find((t) => !t.done)?.id;
   const done = tasks.filter((t) => t.done);
@@ -48,15 +50,29 @@ export function GoalPlan({ plan }: { plan: TodayPlan }) {
       )}
       {f && !f.ok && (
         <div className="mt-3">
-          <Notice tone="warn">
-            按现在的安排，考前学不完全部内容：还需要约 {hours(f.needed)}，考前只有{" "}
-            {hours(f.available)}。{f.dailyNeeded && `每天学 ${f.dailyNeeded} 分钟才能学完；`}
-            保持现在的时长，优先学高分值内容，大约能覆盖 {Math.round(f.coverage)}% 的分值。可以
-            <Link href={`/goals/${plan.goalId}/edit`} className="mx-1 underline">
-              调整每日时长或目标
-            </Link>
-            。
-          </Notice>
+          {f.enough ? (
+            <Notice>
+              考前学不完全部内容，会优先安排高分值的部分。按现在的时长大约能覆盖{" "}
+              {Math.round(f.coverage)}% 的分值，学扎实的话够得到目标 {plan.targetScore} 分。
+            </Notice>
+          ) : (
+            <Notice tone="warn">
+              按现在的安排，{plan.examDate ? "考前" : `到 ${plan.deadline} `}
+              学不完全部内容：还需要约 {hours(f.needed)}，只有 {hours(f.available)}。
+              {f.dailyNeeded && `每天学 ${f.dailyNeeded} 分钟才能学完；`}
+              保持现在的时长，优先学{plan.examDate ? "高分值" : "重要"}内容，大约能覆盖{" "}
+              {Math.round(f.coverage)}%{plan.examDate && " 的分值，很可能到不了目标分"}。可以
+              <Link href={`/goals/${plan.goalId}/edit`} className="mx-1 underline">
+                调整每日时长{plan.examDate ? "或目标分" : "或完成日期"}
+              </Link>
+              。
+            </Notice>
+          )}
+        </div>
+      )}
+      {gap && (
+        <div className="mt-3">
+          <TargetGapNotice goalId={plan.goalId} gap={gap} />
         </div>
       )}
       {plan.needBlueprint && (

@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { Button, Card, Field, Input, Notice, Select, Textarea } from "@/components/ui";
+import type { GapWarning } from "./submit";
 import { DETAIL_LEVELS, GAOKAO_VARIANTS, GOAL_TYPES, goalSpecSchema, type GoalSpec } from "./spec";
 
+/** 超过这个时长不建议，也很难坚持 */
+const MAX_DAILY = 480;
 const DAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
 /** 可编辑的目标卡片，新建和修改共用。 */
@@ -12,13 +15,17 @@ export function GoalForm({
   submitLabel,
   busy,
   error,
+  warning,
   onSubmit,
 }: {
   initial: GoalSpec;
   submitLabel: string;
   busy: boolean;
   error: string;
-  onSubmit: (spec: GoalSpec) => void;
+  /** 按现在的安排到不了目标 */
+  warning?: GapWarning;
+  /** accept：看过提醒，仍然要创建 */
+  onSubmit: (spec: GoalSpec, accept: boolean) => void;
 }) {
   const [spec, setSpec] = useState<GoalSpec>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -27,7 +34,7 @@ export function GoalForm({
     value: spec[key],
     onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value }),
   });
-  const optional = (key: "examName" | "examVariant" | "examDate") => ({
+  const optional = (key: "examName" | "examVariant" | "examDate" | "deadline") => ({
     value: spec[key] ?? "",
     onChange: (e: { target: { value: string } }) => set({ [key]: e.target.value || null }),
   });
@@ -40,15 +47,19 @@ export function GoalForm({
       set({ [key]: e.target.value ? Number(e.target.value) : null }),
   });
 
-  function submit() {
-    const parsed = goalSpecSchema.safeParse(spec);
+  function submit(patch: Partial<GoalSpec> = {}, accept = false) {
+    set(patch);
+    const parsed = goalSpecSchema.safeParse({ ...spec, ...patch });
     if (!parsed.success) {
       setErrors(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])));
       return;
     }
     setErrors({});
-    onSubmit(parsed.data);
+    onSubmit(parsed.data, accept);
   }
+
+  const need = warning?.dailyNeeded;
+  const longer = need && need <= MAX_DAILY ? need : null;
 
   return (
     <Card>
@@ -101,6 +112,11 @@ export function GoalForm({
               <Input {...number("totalScore")} />
             </Field>
           </>
+        )}
+        {spec.type !== "exam" && (
+          <Field label="希望完成的日期" error={errors.deadline} hint="选填，用来估算时间够不够">
+            <Input type="date" {...optional("deadline")} />
+          </Field>
         )}
         <Field label="每天学习分钟数" error={errors.dailyMinutes}>
           <Input
@@ -162,6 +178,35 @@ export function GoalForm({
             <Textarea {...text("notes")} />
           </Field>
         </div>
+        {warning && !busy && (
+          <div className="sm:col-span-2">
+            <Notice tone="warn">
+              <p className="font-medium">按现在的安排，很可能达不到目标</p>
+              <p>
+                AI 粗略估计还需要 {warning.low}～{warning.high} 小时，到 {warning.date} 只能学约{" "}
+                {warning.available} 小时。
+                {!longer && "只加时长也不够，建议降低目标或推迟日期。"}
+                也可以在上面修改{spec.type === "exam" ? "目标分、" : "目标、"}
+                日期或学习日，再点一次「
+                {submitLabel}」。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {longer && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => submit({ dailyMinutes: longer }, true)}
+                  >
+                    改成每天 {longer} 分钟并创建
+                  </Button>
+                )}
+                <Button type="button" variant="secondary" onClick={() => submit({}, true)}>
+                  不改，优先学重要内容
+                </Button>
+              </div>
+            </Notice>
+          </div>
+        )}
         {error && (
           <div className="sm:col-span-2">
             <Notice tone="bad">{error}</Notice>

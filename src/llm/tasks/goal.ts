@@ -92,7 +92,7 @@ export const goalClarify = defineTask({
 export const goalFinalize = defineTask({
   name: "goal_finalize",
   task: "goal_clarify",
-  version: 1,
+  version: 2,
   schema: z.object({
     type: goalType,
     title: z.string(),
@@ -100,6 +100,7 @@ export const goalFinalize = defineTask({
     examName: z.string(),
     examVariant: z.string(),
     examDate: z.string(),
+    deadline: z.string(),
     targetScore: z.number(),
     totalScore: z.number(),
     currentLevel: z.string(),
@@ -111,6 +112,7 @@ export const goalFinalize = defineTask({
 - 只填用户说过的，或能确定的事实（例如某考试的满分）；不知道的字符串填 ""，数字填 0，不要猜考试日期和分数。
 - title 是简短的目标名称，例如「高考数学 120 分」。
 - examDate 用 YYYY-MM-DD；用户只说了年份或月份、你不能确定具体日期时填 ""。
+- deadline 只用于不是考试的目标：用户说了期限时换算成日期（YYYY-MM-DD），例如「三个月学会」就是今天往后三个月；没说期限或是考试时填 ""。
 - dailyMinutes 换算成分钟。
 - notes 放其他对课程有影响的要求。`,
   prompt: (i: {
@@ -130,6 +132,7 @@ export const goalFinalize = defineTask({
       examName: g.examName,
       examVariant: get("examVariant"),
       examDate: get("examDate").match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "",
+      deadline: "",
       targetScore: num(get("targetScore")),
       totalScore: g.total,
       currentLevel: get("currentLevel"),
@@ -137,4 +140,24 @@ export const goalFinalize = defineTask({
       notes: "",
     };
   },
+});
+
+/** 粗略估计从现在的水平学到目标要多少小时。能不能赶上由代码计算。 */
+export const goalEstimate = defineTask({
+  name: "goal_estimate",
+  task: "goal_clarify",
+  version: 1,
+  temperature: 0,
+  schema: z.object({ low: z.number().min(0), high: z.number().min(0), basis: z.string() }),
+  check: (r) => (r.low > r.high ? "low 不能大于 high" : null),
+  instructions: `你是学习规划顾问。估计一名普通学生自学，从「当前水平」达到学习目标，还需要多少小时，包括学习、练习和复习。
+- 先看现在的水平和目标差多少，只算补上差距需要的时间；已经会的不算。
+- low 是学得顺利时至少需要的小时数，high 是比较稳妥的小时数。不要为了显得严格而往高了估。
+- 不用考虑还剩多少天、每天学多久，由系统另外计算。
+- 信息太少、没法估计时，low 和 high 都填 0。
+- basis：一句话说明依据。`,
+  prompt: (i: { spec: string }) => dataBlock("学习目标", i.spec),
+  // 演示模型：目标名称里写了「冲刺」就当作差距很大
+  mock: ({ spec }) =>
+    /冲刺/.test(spec) ? { low: 200, high: 300, basis: "演示" } : { low: 0, high: 0, basis: "演示" },
 });

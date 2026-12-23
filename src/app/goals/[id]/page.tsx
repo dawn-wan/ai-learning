@@ -25,6 +25,7 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
         GOAL_TYPES[goal.type],
         goal.spec.examVariant,
         goal.examDate && `考试日期 ${goal.examDate}`,
+        goal.spec.deadline && !goal.examDate && `希望 ${goal.spec.deadline} 前完成`,
         goal.targetScore && `目标 ${goal.targetScore} / ${goal.spec.totalScore} 分`,
         `每天 ${goal.dailyMinutes} 分钟`,
       ]
@@ -62,6 +63,9 @@ export default async function GoalPage({ params }: PageProps<"/goals/[id]">) {
     <>
       {header}
       <div className="flex flex-col gap-4">
+        {goal.spec.limits && (
+          <Notice tone="warn">这个主题比较敏感，内容会限定范围：{goal.spec.limits}</Notice>
+        )}
         {goal.type === "exam" && unverified > 0 && (
           <Notice tone="warn">
             有 {unverified} 个知识点由 AI 生成、还没有核对，可能和当年考纲不一致。建议

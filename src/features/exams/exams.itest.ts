@@ -33,6 +33,7 @@ import { createTestQueue } from "@/worker/test-queue";
 import { getBlueprint, listBlueprints, requestBlueprint, updateBlueprint } from "./blueprints";
 import { createExam, discardExam, missingCount } from "./paper";
 import { loadReport, predictFrom } from "./report";
+import { loadTargetGap } from "./target";
 import {
   getExam,
   listExams,
@@ -439,6 +440,15 @@ describe("考试报告", () => {
     const exams = await listExams(ctx.userId, ctx.goalId);
     expect(predictFrom(exams, 40)!.range).toMatchObject({ count: 2, high: 40 });
     expect(predictFrom(exams, 150)!.count).toBe(0);
+
+    // 预测分的上限够不到目标分时才提醒
+    const goal = { ...ctx.goal, spec: { ...ctx.goal.spec, totalScore: 40 } };
+    const gap = (targetScore: number | null) => loadTargetGap(ctx.userId, { ...goal, targetScore });
+    expect(await gap(40)).toBeNull();
+    expect(await gap(null)).toBeNull();
+    const short = await gap(45);
+    expect(short).toMatchObject({ target: 45, high: 40, short: 5 });
+    expect(short!.weak.length).toBeLessThanOrEqual(3);
     expect(predictFrom(exams, null)).toBeNull();
   });
 });

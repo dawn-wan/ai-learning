@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { BlockType, RewriteMode } from "@/features/lessons/blocks";
 import { dataBlock, defineTask, materialBlock, REFS_RULE } from "../task";
+import { SAFETY_RULE } from "./safety";
 
 const blockContent = {
   title: z.string(),
@@ -11,7 +12,7 @@ const blockContent = {
 export const lessonWrite = defineTask({
   name: "lesson_write",
   task: "lesson_write",
-  version: 2,
+  version: 3,
   timeoutMs: 240_000,
   schema: z.object({
     title: z.string().min(1),
@@ -57,6 +58,7 @@ export const lessonWrite = defineTask({
 - 按学生的当前水平讲，用到的前置知识如果不在「已学过」里，先用一句话解释。
 - 定义、公式和计算必须正确，例题写完后自己验算一遍。不确定的内容不要写。
 - 不要出现需要看图才能做的题。
+- ${SAFETY_RULE}
 - ${REFS_RULE}`,
   prompt: (i: {
     spec: string;
@@ -127,11 +129,12 @@ const MODE_TEXT: Record<RewriteMode, string> = {
 export const blockRewrite = defineTask({
   name: "block_rewrite",
   task: "lesson_write",
-  version: 1,
+  version: 2,
   schema: z.object(blockContent),
   instructions: `你是经验丰富的老师。学生对课程中的一段不满意，请按要求重写这一段。
 只改这一段，类型不变，事实和结论必须正确。例题的分步解答放 steps，其他类型 steps 给空数组。
-图示类型的 content 是 Mermaid 源码，不加代码块标记。`,
+图示类型的 content 是 Mermaid 源码，不加代码块标记。
+${SAFETY_RULE}`,
   prompt: (i: {
     mode: RewriteMode;
     points: string[];

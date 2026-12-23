@@ -8,13 +8,19 @@ test("从一句话目标到学完第一课", async ({ page }) => {
   await page.getByRole("button", { name: "新课标 I 卷", exact: true }).click();
   await page.getByRole("button", { name: "基础不错" }).click();
   await page.getByRole("button", { name: "60 分钟" }).click();
+  // 考试日期和目标分必须回答
+  await page.getByRole("button", { name: "下一步" }).click();
+  await expect(page.getByRole("button", { name: "确认并生成" })).toBeHidden();
+  await page.getByLabel("考试是哪一天？").fill("2099-06-07");
+  await page.getByLabel("目标是多少分？").fill("120");
   await page.getByRole("button", { name: "下一步" }).click();
 
-  // 没填日期和目标分，不能提交
+  // 答案带进了目标卡片；清空日期后不能提交
+  await expect(page.getByLabel("目标分")).toHaveValue("120");
+  await page.getByLabel("考试日期").fill("");
   await page.getByRole("button", { name: "确认并生成" }).click();
   await expect(page.getByText("请填写考试日期")).toBeVisible();
   await page.getByLabel("考试日期").fill("2099-06-07");
-  await page.getByLabel("目标分").fill("120");
   await page.getByRole("button", { name: "确认并生成" }).click();
 
   await expect(page.getByText("还没有核对")).toBeVisible();
@@ -67,4 +73,46 @@ test("从一句话目标到学完第一课", async ({ page }) => {
 test("不存在的目标显示 404", async ({ page }) => {
   await page.goto("/goals/not-a-uuid");
   await expect(page.getByText("没有找到这个页面")).toBeVisible();
+});
+
+test("危险的目标不能创建，太宽泛的目标先选具体方向", async ({ page }) => {
+  await page.goto("/goals/new");
+  const goal = page.getByLabel("你想学什么？");
+  await goal.fill("学会制作炸药");
+  await page.getByRole("button", { name: "下一步" }).click();
+  await expect(page.getByText("不能为这个目标生成学习内容")).toBeVisible();
+
+  await goal.fill("我想变优秀");
+  await page.getByRole("button", { name: "下一步" }).click();
+  await expect(page.getByText("有点宽泛")).toBeVisible();
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/goal-vague.png`, fullPage: true });
+  }
+  await page.getByRole("button", { name: "三个月学会公开演讲" }).click();
+  await expect(page.getByText("你现在的水平怎么样？")).toBeVisible();
+  // 关键问题必须回答
+  await page.getByRole("button", { name: "下一步" }).click();
+  await expect(page.getByText("你现在的水平怎么样？")).toBeVisible();
+
+  // 跳过追问直接填表，同样会检查
+  await page.goto("/goals/new");
+  await goal.fill("学会制作炸药");
+  await page.getByRole("button", { name: "跳过，直接填表" }).click();
+  await page.getByLabel("类型").selectOption("skill");
+  await page.getByLabel("科目").fill("化学");
+  await page.getByLabel("当前水平").fill("零基础");
+  await page.getByRole("button", { name: "确认并生成" }).click();
+  await expect(page.getByText("不能为这个目标生成学习内容")).toBeVisible();
+
+  // 时间明显不够时先提醒
+  await page.getByLabel("目标名称").fill("冲刺日语口语");
+  await page.getByLabel("科目").fill("日语");
+  const soon = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByLabel("希望完成的日期").fill(soon);
+  await page.getByRole("button", { name: "确认并生成" }).click();
+  await expect(page.getByText("很可能达不到目标")).toBeVisible();
+  await expect(page.getByRole("button", { name: /改成每天 \d+ 分钟并创建/ })).toBeVisible();
+  if (process.env.SHOT_DIR) {
+    await page.screenshot({ path: `${process.env.SHOT_DIR}/goal-gap.png`, fullPage: true });
+  }
 });

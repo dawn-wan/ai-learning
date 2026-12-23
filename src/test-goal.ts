@@ -12,6 +12,7 @@ export const demoSpec: GoalSpec = {
   examName: "高考",
   examVariant: "新课标 I 卷",
   examDate: "2099-06-07",
+  deadline: null,
   targetScore: 120,
   totalScore: 150,
   currentLevel: "基础一般",

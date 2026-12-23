@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { removeCycles } from "@/core/graph";
 import { getDb } from "@/db";
 import { goals, kpEdges, knowledgePoints, syllabi } from "@/db/schema";
+import { assertSafeMaterial } from "@/features/goals/safety";
 import { getGoal } from "@/features/goals/service";
 import { describeSpec } from "@/features/goals/spec";
 import { runTask } from "@/llm/gateway";
@@ -126,6 +127,8 @@ export async function buildSyllabus({ userId, input, report }: JobContext<"sylla
 /** 从用户粘贴的大纲提取知识点并合并进现有图谱。 */
 export async function importOutline({ userId, input, report }: JobContext<"syllabus_import">) {
   const goal = await getGoal(userId, input.goalId);
+  await report(0, "检查内容");
+  await assertSafeMaterial(userId, input.text);
   const chunks = splitOutline(input.text);
   const extracted: OutlineModule[] = [];
   for (const [i, text] of chunks.entries()) {

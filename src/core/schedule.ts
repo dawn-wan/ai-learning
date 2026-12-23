@@ -118,6 +118,9 @@ export function countStudyDays(today: string, exam: string, studyDays: number[])
   return n;
 }
 
+/** 学会的内容大约能拿到的得分率，和薄弱点优先级里的目标掌握度一致 */
+const EXPECTED_RATE = 0.85;
+
 /** 估算考前能不能学完。时间不够时给出需要的每日时长，以及只学高分值内容能覆盖多少分值。 */
 export function feasibility(x: {
   today: string;
@@ -128,6 +131,8 @@ export function feasibility(x: {
   lessons: { minutes: number; weight: number }[];
   /** 已经学完的部分占的分值 */
   doneWeight: number;
+  /** 目标得分率 0～1；不是考试时为空 */
+  targetRate: number | null;
 }) {
   const days = countStudyDays(x.today, x.exam, x.studyDays);
   const needed = Math.round(x.lessons.reduce((s, l) => s + l.minutes, 0) * OVERHEAD);
@@ -149,6 +154,8 @@ export function feasibility(x: {
     dailyNeeded: days ? Math.ceil(needed / days) : null,
     /** 按现有时间优先学高分值内容，能覆盖的分值百分比 */
     coverage: Math.min(100, coverage),
+    /** 虽然学不完，但能覆盖的部分够得到目标分 */
+    enough: x.targetRate !== null && (coverage / 100) * EXPECTED_RATE >= x.targetRate,
   };
 }
 

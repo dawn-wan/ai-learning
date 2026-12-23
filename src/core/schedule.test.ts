@@ -101,6 +101,7 @@ describe("阶段、优先级和可行性", () => {
         { minutes: 100, weight: 40 },
       ],
       doneWeight: 0,
+      targetRate: 0.8,
     };
     expect(feasibility(x)).toMatchObject({
       ok: false,
@@ -110,6 +111,10 @@ describe("阶段、优先级和可行性", () => {
       coverage: 60,
     });
     expect(feasibility({ ...x, dailyMinutes: 27 })).toMatchObject({ ok: true, coverage: 100 });
+    // 覆盖 60% 的分值，学会的部分按得 85% 算，约 51 分
+    expect(feasibility(x).enough).toBe(false);
+    expect(feasibility({ ...x, targetRate: 0.5 }).enough).toBe(true);
+    expect(feasibility({ ...x, targetRate: null }).enough).toBe(false);
     expect(feasibility({ ...x, exam: "2026-01-05" }).dailyNeeded).toBeNull();
   });
 

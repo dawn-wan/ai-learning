@@ -447,6 +447,7 @@ export async function getTodayPlan(
       examToday: await examinedOn(goal.id, user.tz, date, tx),
     };
 
+    const due = goal.examDate ?? goal.spec.deadline ?? null;
     const weightOf = (l: { kpIds: string[] }) =>
       l.kpIds.reduce((s, id) => s + (data.points.get(id)?.weight ?? 0), 0);
     return {
@@ -471,11 +472,17 @@ export async function getTodayPlan(
         started: !!t.sessionId,
         done: isDone(t, facts),
       })),
+      deadline: due,
+      targetScore: goal.targetScore,
       feasibility:
-        goal.examDate && !over
+        due && due > date
           ? feasibility({
               today: date,
-              exam: goal.examDate,
+              exam: due,
+              targetRate:
+                goal.targetScore && goal.spec.totalScore
+                  ? goal.targetScore / goal.spec.totalScore
+                  : null,
               studyDays: goal.spec.studyDays,
               dailyMinutes: goal.dailyMinutes,
               lessons: data.lessons

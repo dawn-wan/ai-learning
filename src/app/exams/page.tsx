@@ -6,6 +6,8 @@ import { blueprintFacts, blueprintJobKey, listBlueprints } from "@/features/exam
 import { GoalPicker, NewBlueprint, StartExam } from "@/features/exams/exam-controls";
 import { missingCount } from "@/features/exams/paper";
 import { predictFrom } from "@/features/exams/report";
+import { loadTargetGap } from "@/features/exams/target";
+import { TargetGapNotice } from "@/features/exams/target-gap";
 import { listExams } from "@/features/exams/service";
 import { getGoal, listGoals } from "@/features/goals/service";
 import { findActiveJob } from "@/features/jobs/service";
@@ -45,6 +47,7 @@ export default async function ExamsPage({ searchParams }: PageProps<"/exams">) {
   );
   const open = exams.find((e) => e.status !== "submitted");
   const p = predictFrom(exams, goal.spec.totalScore);
+  const gap = await loadTargetGap(userId, goal, exams);
   const scored = exams.filter((e) => e.result?.complete && e.result.max > 0).reverse();
   return (
     <>
@@ -82,6 +85,11 @@ export default async function ExamsPage({ searchParams }: PageProps<"/exams">) {
                   估算，仅供参考。根据最近 {p.range.count} 次模考的得分率推算，越近的影响越大。 AI
                   出的题和真卷难度不完全一样。
                 </p>
+                {gap && (
+                  <div className="mt-3">
+                    <TargetGapNotice goalId={goal.id} gap={gap} />
+                  </div>
+                )}
               </>
             ) : (
               <p className="mt-2 text-sm leading-6 text-muted">

@@ -5,6 +5,7 @@ import { retrieve } from "@/core/retrieve";
 import { cosine } from "@/core/similarity";
 import { getDb } from "@/db";
 import { goals, materialChunks, materials } from "@/db/schema";
+import { assertSafeMaterial } from "@/features/goals/safety";
 import { getGoal } from "@/features/goals/service";
 import { enqueueJob, findActiveJob } from "@/features/jobs/service";
 import { AppError, notFound } from "@/lib/errors";
@@ -122,6 +123,8 @@ export async function importMaterial({ userId, input, report }: JobContext<"mate
       if (title && !title.includes("\uFFFD")) name = title.trim().slice(0, 100) || name;
     }
     const parsed = await parseMaterial(kind, file, type);
+    await report(0.3, "检查内容");
+    await assertSafeMaterial(userId, parsed.pages.map((p) => p.text).join("\n"));
     await report(0.4, "整理内容");
     const chunks = parsed.pages.flatMap((p) =>
       splitText(p.text).map((content) => ({ page: p.page, content })),

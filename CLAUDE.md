@@ -25,6 +25,7 @@
 
 6. **接口都用 `api()`**，会调用模型的加 `{ model: true }`，只给管理员用的加 `{ admin: true }`（页面用 `requireAdmin()`）；按 id 查询必须带 `userId`，别人的数据返回 404。新增接口要在 `src/app/isolation.itest.ts` 登记。
    模型、路由和预算只存管理员的，读取时先用 `configOwner()` 换成配置所属的用户。
+   用户输入的目标、大纲和资料，生成内容之前要先过 `src/features/goals/safety.ts`；新写的内容生成提示词要带 `SAFETY_RULE`。
 7. **用户填的网址只能用 `src/lib/public-fetch.ts` 访问**。
 8. **`src/ocr/engine.ts` 只能被 worker 引用**，被网页端引用会构建失败。
 9. **查询字段里写子查询时用 `${表}.id`**，不要用 `${表.id}`：单表查询会去掉表名，`id` 会指向子查询里的表，而且不报错。

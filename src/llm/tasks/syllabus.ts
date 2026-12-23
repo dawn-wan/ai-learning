@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dataBlock, defineTask } from "../task";
+import { SAFETY_RULE } from "./safety";
 
 const DEMO_MODULES: Record<string, string[]> = {
   方程与不等式: ["一元一次方程", "一元二次方程", "一元一次不等式"],
@@ -10,7 +11,7 @@ const DEMO_MODULES: Record<string, string[]> = {
 export const syllabusModules = defineTask({
   name: "syllabus_modules",
   task: "syllabus_build",
-  version: 2,
+  version: 3,
   schema: z.object({
     modules: z
       .array(
@@ -30,7 +31,8 @@ export const syllabusModules = defineTask({
 - weight 是该模块在考试中的分值占比（百分数）；不是考试时，表示重要程度占比。合计 100。
 - pointCount 是该模块应拆成多少个知识点。一个知识点大约 10～40 分钟能学完，能单独出题考查。一门完整的考试科目合计通常 60～200 个，小目标按实际需要减少。
 - 考试类目标以最新的官方考试大纲或课程标准为准，不要加入已经删除的内容。
-- 只划分知识内容。不要设「题型专项」「综合模拟」「应试策略」这类模块，练习和模拟由系统另外安排。`,
+- 只划分知识内容。不要设「题型专项」「综合模拟」「应试策略」这类模块，练习和模拟由系统另外安排。
+- ${SAFETY_RULE}`,
   prompt: (i: { spec: string }) => dataBlock("学习目标", i.spec),
   mock: () => ({
     modules: Object.entries(DEMO_MODULES).map(([name, points], i) => ({
@@ -45,7 +47,7 @@ export const syllabusModules = defineTask({
 export const syllabusPoints = defineTask({
   name: "syllabus_points",
   task: "syllabus_build",
-  version: 2,
+  version: 3,
   schema: z.object({
     points: z
       .array(
@@ -68,7 +70,8 @@ export const syllabusPoints = defineTask({
 - description 用一两句话说明包含什么；requirement 说明要达到的程度，例如「理解」「能计算」「能在综合题中应用」。
 - importance 为 1～5，5 表示最常考或最关键。
 - 考试类目标以现行课程标准为准，旧教材里有、现行标准已删除的内容不要写。拿不准是否已删除的，在 description 里注明「需核对是否在考查范围内」。
-- 不要写做题策略、复盘方法、书写规范这类无法单独出题考查的条目。`,
+- 不要写做题策略、复盘方法、书写规范这类无法单独出题考查的条目。
+- ${SAFETY_RULE}`,
   prompt: (i: {
     spec: string;
     module: { name: string; description: string; pointCount: number };

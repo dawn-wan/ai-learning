@@ -3,6 +3,7 @@ import { Badge, ButtonLink, Card, Notice } from "@/components/ui";
 import type { AskCheck } from "@/db/schema";
 import { TutorButton } from "@/features/tutor/tutor-panel";
 import type { Explanation } from "@/llm/tasks/explain";
+import { HELP_TEXT } from "@/llm/tasks/safety";
 
 /** 一道题的解答。每一步都可以单独追问。 */
 export function ExplanationView({
@@ -14,10 +15,17 @@ export function ExplanationView({
   explanation: Explanation;
   check: AskCheck | null;
 }) {
+  // 旧记录没有 concern
   if (e.reject) {
     return (
       <Notice tone="warn">
-        <p>这看起来不是学习问题。这里只解答题目和学习中的疑问，请换成要问的题目。</p>
+        <p>
+          {e.concern === "crisis"
+            ? HELP_TEXT
+            : e.concern === "unsafe"
+              ? "这个内容可能被用来伤害人或违法，不能解答。想了解相关的原理、危害或防护，可以换一种问法。"
+              : "这看起来不是学习问题。这里只解答题目和学习中的疑问，请换成要问的题目。"}
+        </p>
         <ButtonLink href="/asks" variant="secondary" className="mt-3 text-fg">
           重新输入
         </ButtonLink>
@@ -27,6 +35,7 @@ export function ExplanationView({
   const context = { askId: id };
   return (
     <div className="flex flex-col gap-4" data-testid="explanation">
+      {e.concern === "crisis" && <Notice tone="warn">{HELP_TEXT}</Notice>}
       {e.problem && (
         <Notice tone="warn">
           <p className="font-medium">题目可能不完整</p>

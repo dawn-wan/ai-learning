@@ -94,9 +94,9 @@ test("管理员添加用户；普通用户改不了配置，先摸底，会的�
   await ming.getByRole("button", { name: "新课标 I 卷", exact: true }).click();
   await ming.getByRole("button", { name: "基础不错" }).click();
   await ming.getByRole("button", { name: "60 分钟" }).click();
+  await ming.getByLabel("考试是哪一天？").fill("2099-06-07");
+  await ming.getByLabel("目标是多少分？").fill("120");
   await ming.getByRole("button", { name: "下一步" }).click();
-  await ming.getByLabel("考试日期").fill("2099-06-07");
-  await ming.getByLabel("目标分").fill("120");
   await ming.getByRole("button", { name: "确认并生成" }).click();
   await expect(ming.getByText("先测一下，会的就不用从头学")).toBeVisible({ timeout: 30_000 });
   await shot(ming, "goal-new");

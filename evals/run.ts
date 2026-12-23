@@ -3,7 +3,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { closeDb, getDb } from "@/db";
 import { llmCalls } from "@/db/schema";
 import { getLlmState } from "@/features/llm-settings/service";
-import { getCurrentUserId } from "@/lib/current-user";
+import { DEFAULT_USER_ID } from "@/db/default-user";
 import { mapLimit } from "@/lib/map-limit";
 import { CASES } from "./cases";
 
@@ -19,7 +19,8 @@ const tasks = args.filter((a) => !a.startsWith("--"));
 const cases = CASES.filter((c) => !tasks.length || tasks.includes(c.task));
 const names = [...new Set(CASES.map((c) => c.task))];
 
-const userId = await getCurrentUserId();
+// 用管理员的模型配置和预算
+const userId = DEFAULT_USER_ID;
 const state = await getLlmState(userId);
 if (!cases.length) {
   console.error(`没有这个任务。可选：${names.join("、")}`);

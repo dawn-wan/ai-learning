@@ -10,6 +10,7 @@ export type LlmErrorKind =
   | "network"
   | "timeout"
   | "invalid_output"
+  | "bad_response"
   | "provider";
 
 const RETRYABLE: LlmErrorKind[] = ["rate_limit", "network", "timeout", "provider"];
@@ -58,6 +59,10 @@ export function toLlmError(e: unknown): LlmError {
     code === "UND_ERR_HEADERS_TIMEOUT"
   ) {
     return new LlmError("timeout", "模型响应超时", detail);
+  }
+  // 重试也是同样的格式，直接换备用模型
+  if (err.name === "AI_JSONParseError" || err.name === "AI_TypeValidationError") {
+    return new LlmError("bad_response", "模型服务返回的格式无法识别，可能不兼容所选的协议", detail);
   }
   if (code && /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR)/.test(code)) {
     return new LlmError("network", "连不上模型服务：请检查接口地址和网络", detail);

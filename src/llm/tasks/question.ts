@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAUSE_KEYS, CAUSES, type Cause } from "@/core/causes";
+import { checkDraft } from "@/features/questions/rules";
 import { QUESTION_TYPES, type QuestionType, type VariantLevel } from "@/features/questions/types";
 import { dataBlock, defineTask, materialBlock, REFS_RULE } from "../task";
 
@@ -55,7 +56,7 @@ const TYPE_RULES: Record<QuestionType, string> = {
   multiple:
     "多选题：options 给 4 个，2 到 4 个 correct 为 true。错误选项同样要写 mistake 和 cause；正确选项的 mistake 写漏选它说明什么没掌握。",
   judge: "判断题：stem 是一个能明确判断对错的陈述，答案放 judgeAnswer。对和错要大致各半。",
-  fill: "填空题：题干里每个空写成 ____（四个下划线），blanks 按顺序给出每个空的答案；同一个空有多种等价写法时都列出来。每个空只有唯一确定的结果，不要出开放式的空。",
+  fill: "填空题：题干里必须有空，每个空写成 ____（四个下划线），求值的题也要写成「则 a = ____」，不能写成「求 a 的值」。blanks 按顺序给出每个空的答案，不能是 []，也不要写到 finalAnswer 里；同一个空有多种等价写法时都列出来。每个空只有唯一确定的结果，不要出开放式的空。",
   solve:
     "解答题：finalAnswer 写最终结果，简短，能和别人的结果直接比对。rubric 按步骤给分，每个评分点只考查一件事，写明做到什么算达成；方法和计算结果分成两个评分点。不要出纯证明题和需要画图的题。",
   writing:
@@ -170,9 +171,16 @@ function demoDraft(input: GenerateInput, n: number): QuestionDraft {
 export const questionGenerate = defineTask({
   name: "question_generate",
   task: "question_generate",
-  version: 3,
+  version: 4,
   timeoutMs: 240_000,
   schema: z.object({ questions: z.array(draftSchema).min(1).max(10) }),
+  // 有能用的就收下，不能用的由出题流水线淘汰；全都不能用才要求修正
+  check: ({ questions }, { type, maxScore }) => {
+    const problems = questions.map((q) => checkDraft(q, type, maxScore));
+    return problems.every((p) => typeof p === "string")
+      ? `要的是${QUESTION_TYPES[type]}，${problems.map((p, i) => `第 ${i + 1} 题：${p}`).join("；")}。${TYPE_RULES[type]}`
+      : null;
+  },
   instructions: `你是资深命题老师。按要求出题，每道题都必须正确、无歧义、条件完整。
 步骤：先构思题干，再在 steps 里完整解一遍，根据解出来的结果填写答案。解不出或答案不唯一的题要换掉。
 字段说明：
@@ -213,7 +221,7 @@ export const questionGenerate = defineTask({
       ...(i.type === "solve" || i.type === "writing"
         ? [`满分 ${i.maxScore} 分，rubric 各项分值合计必须等于 ${i.maxScore}。`]
         : []),
-      `出 ${i.count} 道${QUESTION_TYPES[i.type]}。`,
+      `出 ${i.count} 道${QUESTION_TYPES[i.type]}，每道都必须是${QUESTION_TYPES[i.type]}，不能换成别的题型。`,
     ].join("\n"),
   mock: (input) => ({
     questions: Array.from({ length: input.count }, (_, k) =>

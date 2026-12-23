@@ -1,7 +1,7 @@
 import { CAUSE_KEYS, type Cause } from "@/core/causes";
-import { matchAnswer } from "@/core/answer-match";
 import { unknownNumbers } from "@/core/number-check";
 import { gradeByRubric } from "@/features/practice/grading";
+import { answersMatch } from "@/features/questions/match";
 import { verifyOnce } from "@/features/questions/pipeline";
 import { checkDraft } from "@/features/questions/rules";
 import type { QuestionType } from "@/features/questions/types";
@@ -12,6 +12,7 @@ import { goalClarify } from "@/llm/tasks/goal";
 import type { gradeSubjective } from "@/llm/tasks/grade";
 import { answerEquivalence, questionGenerate, questionSolve } from "@/llm/tasks/question";
 import { reportSummary } from "@/llm/tasks/report";
+import { FEATURE_CASES } from "./feature-cases";
 
 /** 一个评测样例。run 返回 null 表示合格，否则返回不合格的原因。 */
 export type EvalCase = {
@@ -64,14 +65,13 @@ const solve = SOLVE.map(([type, stem, options, expected]): EvalCase => ({
     });
     if (expected === "无解") return expectThat(!s.answerable, "没有发现题目有问题");
     if (!s.answerable) return `误判为有问题：${s.problem}`;
-    const same = (a: string, b = "") => matchAnswer(a, b) === true;
+    // 和出题流水线用同一个比对方法
+    const same = async (a: string, b = "") => (await answersMatch(userId, stem, [a], b)).equal;
     if (expected.blanks) {
-      return expectThat(
-        expected.blanks.every((b, i) => same(b, s.blanks[i])),
-        s.blanks,
-      );
+      const results = await Promise.all(expected.blanks.map((b, i) => same(b, s.blanks[i])));
+      return expectThat(!results.includes(false), s.blanks);
     }
-    if (expected.final) return expectThat(same(expected.final, s.finalAnswer), s.finalAnswer);
+    if (expected.final) return expectThat(await same(expected.final, s.finalAnswer), s.finalAnswer);
     if (expected.choices) {
       return expectThat([...s.choices].sort().join("") === expected.choices, s.choices);
     }
@@ -294,7 +294,9 @@ const generate = GENERATE.map(([name, requirement, type, difficulty]): EvalCase 
       variant: null,
       materials: [],
     });
-    const q = checkDraft(questions[0], type, maxScore);
+    // 和出题流水线一样，不合格的淘汰，取第一道能用的
+    const checked = questions.map((x) => checkDraft(x, type, maxScore));
+    const q = checked.find((x) => typeof x !== "string") ?? checked[0];
     if (typeof q === "string") return `规则检查：${q}`;
     const problem = await verifyOnce(userId, type, q);
     return problem && `${problem}。题干：${q.stem}`;
@@ -374,4 +376,5 @@ export const CASES: EvalCase[] = [
   ...grade,
   ...diagnose,
   ...report,
+  ...FEATURE_CASES,
 ];

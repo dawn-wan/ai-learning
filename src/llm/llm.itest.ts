@@ -23,6 +23,7 @@ import { clearMocks, setMock } from "./adapters/mock";
 import { getBudgetStatus } from "./budget";
 import { gatewayConfig, runTask, streamChat } from "./gateway";
 import { defineChat, defineTask } from "./task";
+import { questionGenerate, type QuestionDraft } from "./tasks/question";
 
 type Reply = {
   status: number;
@@ -30,6 +31,10 @@ type Reply = {
   hang?: boolean;
   /** 流式返回的片段；最后一个是 null 表示中途断开 */
   chunks?: (string | null)[];
+  /** 流式返回的第一条后面少一个空行 */
+  glued?: boolean;
+  /** 流式返回的不是 JSON */
+  broken?: boolean;
 };
 type Seen = {
   model: string;
@@ -74,18 +79,28 @@ beforeAll(async () => {
       });
       const reply = replies.shift() ?? ok;
       if (reply.hang) return;
-      if (reply.chunks) {
+      if (reply.broken) {
         res.writeHead(200, { "content-type": "text/event-stream" });
+        return res.end("data: <html>\n\n");
+      }
+      const usage = reply.chunks
+        ? { prompt_tokens: 7, completion_tokens: 3 }
+        : { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 };
+      const chunks =
+        reply.chunks ?? (body.stream && reply.status === 200 ? [reply.content ?? ""] : null);
+      if (chunks) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        if (reply.glued) res.write('data: {"choices":[{"delta":{},"index":0}]}\n');
         const event = (delta: object, rest: object = {}) =>
           res.write(
             `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: null }], ...rest })}\n\n`,
           );
-        for (const c of reply.chunks) {
+        for (const c of chunks) {
           if (c === null) return setTimeout(() => res.destroy(), 30);
           event({ content: c });
         }
         event({}, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
-        event({}, { choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } });
+        event({}, { choices: [], usage });
         res.end("data: [DONE]\n\n");
         return;
       }
@@ -105,7 +120,7 @@ beforeAll(async () => {
                     message: { role: "assistant", content: reply.content },
                   },
                 ],
-                usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+                usage,
               }
             : { error: { message: "bad key sk-abcdef1234567890" } },
         ),
@@ -278,6 +293,31 @@ describe("网关", () => {
   });
 });
 
+describe("内容检查", () => {
+  it("结构正确但内容不能用时，把原因发回模型修正", async () => {
+    const { userId } = await setupUser();
+    const strict = { ...sum, check: (o: { total: number }) => (o.total < 5 ? "总和太小" : null) };
+    replies = [ok, { status: 200, content: '{"total":9}' }];
+    expect(await runTask(userId, strict, { a: 1, b: 2 })).toEqual({ total: 9 });
+    expect(JSON.stringify(seen[1].messages)).toContain("总和太小");
+    expect((await callsOf(userId)).map((c) => c.status)).toEqual(["invalid_output", "ok"]);
+  });
+
+  it("出题：全部不合题型才要求修正", () => {
+    const input = { type: "fill", maxScore: 5, count: 1, point: { name: "方程" }, materials: [] };
+    const demo = questionGenerate.mock({ ...input, existingCount: 0 } as never) as {
+      questions: QuestionDraft[];
+    };
+    const [good] = demo.questions;
+    const bad = { ...good, stem: "求 $a$ 的值。", blanks: [] };
+    const check = (questions: QuestionDraft[]) =>
+      questionGenerate.check!({ questions }, input as never);
+    expect(check([good])).toBeNull();
+    expect(check([bad, good])).toBeNull();
+    expect(check([bad])).toMatch(/填空题.*题干里没有空/);
+  });
+});
+
 describe("流式对话", () => {
   const chat = defineChat({
     name: "test_chat",
@@ -298,6 +338,61 @@ describe("流式对话", () => {
     const calls = await callsOf(userId);
     expect(calls.map((c) => c.status)).toEqual(["error", "ok"]);
     expect(calls[1]).toMatchObject({ promptVersion: 2, tokensIn: 7, tokensOut: 3 });
+  });
+
+  it("中转服务少发空行时也能读；格式完全不对时不重试，直接换备用模型", async () => {
+    const { userId, ids } = await setupUser(["main", "backup"]);
+    await setRoute(userId, {
+      scope: "default",
+      scopeKey: "",
+      modelId: ids[0],
+      fallbackModelId: ids[1],
+    });
+    const read = async () => {
+      let text = "";
+      for await (const p of await streamChat(userId, chat, { topic: "x" }, say)) text += p;
+      return text;
+    };
+    replies = [{ status: 200, chunks: ["你", "好"], glued: true }];
+    expect(await read()).toBe("你好");
+    expect(seen.map((s) => s.model)).toEqual(["main"]);
+    seen = [];
+    replies = [
+      { status: 200, broken: true },
+      { status: 200, chunks: ["好"] },
+    ];
+    expect(await read()).toBe("好");
+    expect(seen.map((s) => s.model)).toEqual(["main", "backup"]);
+  });
+
+  it("有备用模型时，迟迟不回答就换过去，不在原模型上反复等", async () => {
+    const { userId, ids } = await setupUser(["main", "backup"]);
+    await setRoute(userId, {
+      scope: "default",
+      scopeKey: "",
+      modelId: ids[0],
+      fallbackModelId: ids[1],
+    });
+    gatewayConfig.firstTokenMs = 100;
+    replies = [
+      { status: 200, hang: true },
+      { status: 200, chunks: ["好"] },
+    ];
+    const it = await streamChat(userId, chat, { topic: "x" }, say);
+    expect((await it.next()).value).toBe("好");
+    await it.return();
+    expect(seen.map((s) => s.model)).toEqual(["main", "backup"]);
+    expect((await callsOf(userId))[0].error).toContain("超时");
+
+    // 结构化任务超时同样直接换；厂商故障只重试一次
+    seen = [];
+    replies = [{ status: 200, hang: true }, ok];
+    await runTask(userId, sum, { a: 1, b: 2 });
+    expect(seen.map((s) => s.model)).toEqual(["main", "backup"]);
+    seen = [];
+    replies = [{ status: 500 }, { status: 500 }, ok];
+    await runTask(userId, sum, { a: 1, b: 2 });
+    expect(seen.map((s) => s.model)).toEqual(["main", "main", "backup"]);
   });
 
   it("开始回答前失败换备用模型；都失败时直接抛错", async () => {

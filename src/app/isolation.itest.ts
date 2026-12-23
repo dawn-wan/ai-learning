@@ -359,6 +359,8 @@ describe("页面", () => {
   const pages = files("page.tsx").filter(
     (f) => !["login", "register", "setup", "dev"].includes(f.split("/")[0]),
   );
+  /** 不能只找 404：跳转地址里的随机编号也可能含有它 */
+  const NOT_FOUND = "NEXT_HTTP_ERROR_FALLBACK;404";
   const render = async (f: string) => {
     const parent = f.split("/[id]")[0].split("/").at(-1)!;
     const mod = (await import(join(root, f))) as { default: (p: object) => Promise<unknown> };
@@ -370,7 +372,18 @@ describe("页面", () => {
           : {},
       ),
     });
-    return JSON.stringify(element, (k, v) => (k.startsWith("_") ? undefined : v)) ?? "";
+    const visited = new WeakSet<object>();
+    return (
+      JSON.stringify(element, (k, v) => {
+        if (k.startsWith("_")) return undefined;
+        // 组件引用会互相指向，见过的跳过
+        if (v && typeof v === "object") {
+          if (visited.has(v)) return undefined;
+          visited.add(v);
+        }
+        return v;
+      }) ?? ""
+    );
   };
   const outcome = (f: string) =>
     render(f).then(
@@ -388,7 +401,7 @@ describe("页面", () => {
     current.user = b;
     for (const f of pages) {
       const r = await outcome(f);
-      if (f.includes("[id]")) expect(r.error, f).toContain("404");
+      if (f.includes("[id]")) expect(r.error, f).toContain(NOT_FOUND);
       expect(r.html, f).not.toContain(SECRET);
     }
   });
@@ -396,7 +409,7 @@ describe("页面", () => {
   it("对照：甲能看到自己的内容", async () => {
     current.user = a;
     const seen = await Promise.all(pages.map(outcome));
-    expect(seen.filter((r) => r.error.includes("404"))).toEqual([]);
+    expect(seen.filter((r) => r.error.includes(NOT_FOUND))).toEqual([]);
     expect(seen.filter((r) => r.html.includes(SECRET)).length).toBeGreaterThan(3);
   });
 });

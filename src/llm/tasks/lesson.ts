@@ -24,7 +24,24 @@ export const lessonWrite = defineTask({
         }),
       )
       .min(4)
-      .max(20),
+      .max(20)
+      // 模型偶尔写到一半就收尾，缺例题的课不能保存
+      .superRefine((blocks, ctx) => {
+        const count = (type: BlockType) => blocks.filter((b) => b.type === type).length;
+        const need = [
+          ["key_point", 1],
+          ["example", 2],
+          ["pitfall", 1],
+        ] as const;
+        for (const [type, min] of need) {
+          if (count(type) < min) {
+            ctx.addIssue({ code: "custom", message: `${type} 至少要有 ${min} 个，请把课写完整` });
+          }
+        }
+        if (blocks.some((b) => b.type === "example" && !b.steps.length)) {
+          ctx.addIssue({ code: "custom", message: "example 的解答要分步写在 steps 里" });
+        }
+      }),
   }),
   instructions: `你是经验丰富的老师，为一名自学的学生写一节课。
 结构：先用一个具体问题或场景说明为什么要学，再讲清概念，然后是例题，最后是常见错误。
@@ -76,6 +93,12 @@ export const lessonWrite = defineTask({
             title: "例 1",
             content: "解方程 $2x+3=11$。",
             steps: ["移项：$2x=11-3=8$。把常数移到右边，符号要改变。", "两边同除以 2：$x=4$。"],
+          },
+          {
+            type: "example",
+            title: "例 2",
+            content: "解方程 $5x=20$。",
+            steps: ["两边同除以 5：$x=4$。"],
           },
           {
             type: "diagram",

@@ -11,11 +11,19 @@ import { resolveModels } from "./routing";
 import { DATA_RULE, type ChatDef, type TaskDef } from "./task";
 
 const MAX_RETRIES = 3;
+/** 有备用模型时只重试一次，尽快换过去 */
+const MAX_RETRIES_WITH_BACKUP = 1;
+/** 有备用模型时，等了这么久才失败的不再重试 */
+const SLOW_FAILURE = 30_000;
 const MAX_REPAIRS = 2;
 const DEFAULT_TIMEOUT = 180_000;
 
-/** 退避的基础间隔，测试里设为 0。 */
-export const gatewayConfig = { backoffMs: 1000 };
+/** 测试里会改小。backoffMs 是退避的基础间隔。 */
+export const gatewayConfig = {
+  backoffMs: 1000,
+  /** 对话迟迟没有第一个字时换备用模型 */
+  firstTokenMs: 15_000,
+};
 
 type LogEntry = {
   userId: string;
@@ -85,11 +93,12 @@ function loosen(req: GenerateRequest, current: Limits): Limits | null {
   return l;
 }
 
-/** 单个模型的一次请求：可重试的错误按指数退避重试。 */
+/** 单个模型的一次请求：可重试的错误按指数退避重试；有备用模型时尽快放弃。 */
 async function withRetry<T>(
   req: GenerateRequest,
   entry: LogEntry,
   send: (req: GenerateRequest) => Promise<T>,
+  hasBackup: boolean,
   signal?: AbortSignal,
 ): Promise<{ result: T; started: number }> {
   let found = limits.get(req.model.id) ?? {};
@@ -116,7 +125,9 @@ async function withRetry<T>(
         req = applyLimits(req, found);
         continue;
       }
-      if (!err.retryable || attempt >= MAX_RETRIES) throw err;
+      if (!err.retryable || attempt >= (hasBackup ? MAX_RETRIES_WITH_BACKUP : MAX_RETRIES))
+        throw err;
+      if (hasBackup && (err.kind === "timeout" || Date.now() - started > SLOW_FAILURE)) throw err;
       await backoff(attempt);
     }
   }
@@ -137,6 +148,7 @@ async function runOnModel<I, O>(
   model: ResolvedModel,
   entry: LogEntry,
   params: { temperature?: number; maxOutputTokens?: number },
+  hasBackup: boolean,
 ): Promise<O> {
   const messages: Message[] = [{ role: "user", content: def.prompt(input) }];
   let problem = "";
@@ -154,14 +166,17 @@ async function runOnModel<I, O>(
       },
       entry,
       generate,
+      hasBackup,
     );
     try {
       const parsed = def.schema.safeParse(parseModelJson(r.text));
-      if (parsed.success) {
+      const issue = parsed.success ? def.check?.(parsed.data, input) : undefined;
+      // 内容一直不合格、又没有别的模型可换：交给调用方处理，不算任务失败
+      if (parsed.success && (!issue || (repair === MAX_REPAIRS && !hasBackup))) {
         await log(entry, model, started, { ...r, status: "ok" });
         return parsed.data;
       }
-      problem = z.prettifyError(parsed.error);
+      problem = issue ?? z.prettifyError(parsed.error!);
     } catch (e) {
       problem = e instanceof Error ? e.message : String(e);
     }
@@ -187,8 +202,9 @@ export async function runTask<I, O>(userId: string, def: TaskDef<I, O>, input: I
   const entry = { userId, task: def.task, promptName: def.name, promptVersion: def.version };
   let last: LlmError | undefined;
   for (const model of models) {
+    const hasBackup = model !== models.at(-1);
     try {
-      return await runOnModel(def, input, model, entry, params);
+      return await runOnModel(def, input, model, entry, params, hasBackup);
     } catch (e) {
       last = toLlmError(e);
     }
@@ -213,6 +229,7 @@ export async function streamChat<I>(
   const instructions = `${def.instructions(input)}\n\n${DATA_RULE}`;
   let last: LlmError | undefined;
   for (const model of models) {
+    const hasBackup = model !== models.at(-1);
     try {
       const { result, started } = await withRetry(
         {
@@ -226,14 +243,18 @@ export async function streamChat<I>(
         },
         entry,
         async (req) => {
+          const slow = new AbortController();
+          const stop = signal ? AbortSignal.any([signal, slow.signal]) : slow.signal;
           const it =
-            req.model.protocol === "mock"
-              ? streamWithMock(req, signal)
-              : streamWithSdk(req, signal);
-          const first = await it.next();
+            req.model.protocol === "mock" ? streamWithMock(req, stop) : streamWithSdk(req, stop);
+          const timer = hasBackup
+            ? setTimeout(() => slow.abort(), gatewayConfig.firstTokenMs)
+            : undefined;
+          const first = await it.next().finally(() => clearTimeout(timer));
           if (first.done) throw new LlmError("provider", "模型没有返回内容，请重试");
           return { it, first: first.value };
         },
+        hasBackup,
         signal,
       );
       const promptLength = instructions.length + messages.reduce((n, m) => n + m.content.length, 0);

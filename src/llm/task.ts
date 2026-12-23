@@ -36,6 +36,8 @@ export type TaskDef<I, O> = {
   temperature?: number;
   maxOutputTokens?: number;
   timeoutMs?: number;
+  /** 结构正确但内容不能用时返回原因，网关会让模型修正；一直改不好时仍会返回，调用方要自己再检查 */
+  check?: (output: O, input: I) => string | null;
   /** 演示模型的回答：固定、可重复，用于没有 Key 时体验和测试 */
   mock: (input: I) => unknown;
 };

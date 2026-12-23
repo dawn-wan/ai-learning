@@ -11,10 +11,11 @@ import {
   PROTOCOLS,
   users,
 } from "@/db/schema";
-import { encrypt } from "@/lib/crypto";
+import { decrypt, encrypt } from "@/lib/crypto";
 import { isPublicAddress } from "@/lib/public-fetch";
 import { AppError, notFound } from "@/lib/errors";
 import { probeModel } from "@/llm/gateway";
+import { listProviderModels } from "@/llm/list-models";
 import { loadModels } from "@/llm/routing";
 import { TASKS, TIERS } from "@/llm/task";
 
@@ -193,6 +194,21 @@ export async function deleteProvider(userId: string, id: string) {
     .where(and(eq(llmProviders.id, id), eq(llmProviders.userId, userId)))
     .returning({ id: llmProviders.id });
   if (!rows.length) throw notFound("厂商");
+}
+
+export async function listAvailableModels(userId: string, providerId: string) {
+  const [row] = await getDb()
+    .select({ p: llmProviders, role: users.role })
+    .from(llmProviders)
+    .innerJoin(users, eq(llmProviders.userId, users.id))
+    .where(and(eq(llmProviders.id, providerId), eq(llmProviders.userId, userId)));
+  if (!row) throw notFound("厂商");
+  return listProviderModels({
+    protocol: row.p.protocol,
+    baseUrl: row.p.baseUrl,
+    publicOnly: row.role !== "admin",
+    apiKey: row.p.apiKeyEnc ? decrypt(row.p.apiKeyEnc) : null,
+  });
 }
 
 export async function addModel(

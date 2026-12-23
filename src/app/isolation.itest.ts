@@ -185,6 +185,7 @@ const foreign: Record<string, (() => unknown)[]> = {
   "POST llm/models/[id]/test": [() => null],
   "PUT llm/providers/[id]": [() => provider],
   "DELETE llm/providers/[id]": [() => null],
+  "GET llm/providers/[id]/models": [() => null],
   "POST llm/providers/[id]/models": [() => model],
   "PUT llm/routes": [() => ({ scope: "default", modelId: ids.models })],
   "DELETE materials/[id]": [() => null],

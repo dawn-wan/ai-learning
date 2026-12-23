@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
   Button,
@@ -13,7 +13,8 @@ import {
   Select,
 } from "@/components/ui";
 import { useAction } from "@/components/use-action";
-import { call } from "@/lib/client";
+import { call, errorText } from "@/lib/client";
+import type { AvailableModel } from "@/llm/list-models";
 import { TASKS, TIERS } from "@/llm/task";
 import type { getLlmSettings } from "./service";
 
@@ -240,7 +241,11 @@ function ProviderCard({ provider, models }: { provider: Provider; models: Model[
       </ul>
       {provider.protocol !== "mock" &&
         (adding ? (
-          <ModelForm providerId={provider.id} onDone={() => setAdding(false)} />
+          <ModelForm
+            providerId={provider.id}
+            added={models.map((m) => m.modelId)}
+            onDone={() => setAdding(false)}
+          />
         ) : (
           <Button variant="secondary" className="mt-3" onClick={() => setAdding(true)}>
             添加模型
@@ -302,13 +307,88 @@ function ModelRow({ model }: { model: Model }) {
   );
 }
 
+/** 从厂商获取的模型列表。输入框里的文字用来筛选；获取不到时不影响手动填写。 */
+function ModelPicker({
+  providerId,
+  value,
+  added,
+  onPick,
+}: {
+  providerId: string;
+  value: string;
+  added: string[];
+  onPick: (m: AvailableModel) => void;
+}) {
+  const [state, setState] = useState<{ list?: AvailableModel[]; error?: string }>({});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    call<AvailableModel[]>(`/api/llm/providers/${providerId}/models`)
+      .then((list) => !stale && setState({ list }))
+      .catch((e) => !stale && setState({ error: errorText(e) }));
+    return () => void (stale = true);
+  }, [providerId, attempt]);
+
+  if (state.error) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        <span>没能自动获取模型：{state.error}。可以直接填写模型 ID。</span>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setState({});
+            setAttempt(attempt + 1);
+          }}
+        >
+          重新获取
+        </Button>
+      </div>
+    );
+  }
+  if (!state.list) return <p className="text-sm text-muted">正在获取模型列表</p>;
+  const { list } = state;
+  const word = value.trim().toLowerCase();
+  // 已经选中一个时显示全部，方便改选
+  const shown = list.some((m) => m.id === value)
+    ? list
+    : list.filter((m) => m.id.toLowerCase().includes(word));
+  return (
+    <div>
+      <p className="mb-2 text-xs text-muted">
+        {shown.length
+          ? `厂商提供 ${list.length} 个模型，点一下选中，也可以在上面输入文字筛选`
+          : `厂商提供的 ${list.length} 个模型里没有匹配的，会按你填写的 ID 添加`}
+      </p>
+      <ul aria-label="可选模型" className="flex max-h-56 flex-wrap gap-2 overflow-y-auto">
+        {shown.map((m) => (
+          <li key={m.id}>
+            <Button
+              variant={m.id === value ? "primary" : "secondary"}
+              aria-pressed={m.id === value}
+              disabled={added.includes(m.id)}
+              className="break-all"
+              onClick={() => onPick(m)}
+            >
+              {m.id}
+              {added.includes(m.id) && "（已添加）"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ModelForm({
   providerId,
   model,
+  added = [],
   onDone,
 }: {
   providerId: string;
   model?: Model;
+  /** 这个厂商已经添加的模型 */
+  added?: string[];
   onDone: () => void;
 }) {
   const [form, setForm] = useState({
@@ -354,7 +434,7 @@ function ModelForm({
         save();
       }}
     >
-      <Field label="模型 ID" hint="以厂商文档为准">
+      <Field label="模型 ID" hint={model ? "以厂商文档为准" : "从下面选，或自己填写"}>
         <Input
           required
           autoFocus
@@ -380,6 +460,16 @@ function ModelForm({
           onChange={(e) => set({ priceOut: e.target.value })}
         />
       </Field>
+      {!model && (
+        <div className="sm:col-span-3">
+          <ModelPicker
+            providerId={providerId}
+            value={form.modelId}
+            added={added}
+            onPick={(m) => set({ modelId: m.id, embedding: m.embedding })}
+          />
+        </div>
+      )}
       <div className="flex flex-wrap gap-4 text-sm sm:col-span-3">
         <label className="flex items-center gap-2">
           <input

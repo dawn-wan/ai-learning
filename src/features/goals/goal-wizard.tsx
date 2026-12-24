@@ -8,9 +8,10 @@ import { call } from "@/lib/client";
 import { GoalForm } from "./goal-form";
 import type { clarifyGoal } from "./service";
 import type { GoalSpec } from "./spec";
-import type { GapWarning } from "./submit";
+import type { GapWarning, previewGoal, reviseGoalOutline } from "./submit";
 
 type Clarified = Awaited<ReturnType<typeof clarifyGoal>>;
+type Outline = Awaited<ReturnType<typeof reviseGoalOutline>>;
 
 const EXAMPLES = ["2027 年高考数学考到 120 分", "三个月学会 React", "通过英语六级"];
 
@@ -31,7 +32,7 @@ const EMPTY: GoalSpec = {
   notes: "",
 };
 
-/** 三步：一句话目标 → 澄清问题 → 核对目标卡片。 */
+/** 澄清目标、核对目标卡片、确认学习大纲。 */
 export function GoalWizard() {
   const router = useRouter();
   const [text, setText] = useState("");
@@ -39,7 +40,9 @@ export function GoalWizard() {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [draft, setDraft] = useState<GoalSpec>();
   const [warning, setWarning] = useState<GapWarning>();
-  const { run, busy, error } = useAction();
+  const [outline, setOutline] = useState<Outline>();
+  const [feedback, setFeedback] = useState("");
+  const { run, busy, error, setError } = useAction();
 
   async function clarify(goal: string) {
     setText(goal);
@@ -52,29 +55,107 @@ export function GoalWizard() {
     }
   }
 
+  if (outline) {
+    return (
+      <Card className="flex flex-col gap-5">
+        <div>
+          <h2 className="text-lg font-semibold">确认学习大纲</h2>
+          <p className="mt-1 text-sm text-muted">确认后，系统会按这版大纲展开知识点。</p>
+        </div>
+        <ol className="list-decimal space-y-3 pl-5">
+          {outline.modules.map((m, i) => (
+            <li key={i} className="pl-1">
+              <h3 className="font-medium">{m.name}</h3>
+              <p className="break-words text-sm text-muted">{m.description}</p>
+              <p className="text-xs text-muted">预计 {m.pointCount} 个知识点</p>
+            </li>
+          ))}
+        </ol>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const revised = await run(
+              () =>
+                call<Outline>("/api/goals/outline", "PUT", {
+                  revision: outline.revision,
+                  feedback,
+                }),
+              { refresh: false },
+            );
+            if (revised) {
+              setOutline(revised);
+              setFeedback("");
+            }
+          }}
+        >
+          <Field label="大纲修改意见">
+            <Textarea
+              maxLength={1000}
+              disabled={busy}
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              placeholder="例如增加基础概念，缩减综合应用"
+            />
+          </Field>
+          {error && <Notice tone="bad">{error}</Notice>}
+          {busy && <Loading label="正在处理大纲" />}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={busy || !!feedback.trim()}
+              onClick={async () => {
+                const result = await run(
+                  () => call<{ id: string }>("/api/goals", "POST", { revision: outline.revision }),
+                  { refresh: false },
+                );
+                if (result) router.push(`/goals/${result.id}`);
+              }}
+            >
+              没问题，开始生成
+            </Button>
+            <Button type="submit" variant="secondary" disabled={busy || !feedback.trim()}>
+              按意见修改大纲
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setOutline(undefined);
+                setFeedback("");
+                setError("");
+              }}
+            >
+              返回修改目标
+            </Button>
+          </div>
+        </form>
+      </Card>
+    );
+  }
+
   if (draft) {
     return (
       <>
-        <p className="mb-4 text-sm text-muted">核对一下，每一项都可以改。确认后开始生成知识点。</p>
+        <p className="mb-4 text-sm text-muted">核对目标信息，再生成学习大纲。</p>
         <GoalForm
           initial={draft}
-          submitLabel="确认并生成学习内容"
+          submitLabel="生成学习大纲"
           busy={busy}
           error={error}
           warning={warning}
           onSubmit={async (spec, accept) => {
+            setDraft(spec);
             setWarning(undefined);
             const r = await run(
               () =>
-                call<{ id: string } | { warning: GapWarning }>("/api/goals", "POST", {
+                call<Awaited<ReturnType<typeof previewGoal>>>("/api/goals/outline", "POST", {
                   spec,
                   accept,
                 }),
               { refresh: false },
             );
-            if (!r) return;
-            if ("warning" in r) setWarning(r.warning);
-            else router.push(`/goals/${r.id}`);
+            if (r?.warning) setWarning(r.warning);
+            if (r?.outline) setOutline(r.outline);
           }}
         />
       </>

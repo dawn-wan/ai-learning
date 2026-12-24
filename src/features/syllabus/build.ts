@@ -14,13 +14,14 @@ import {
 } from "@/llm/tasks/syllabus";
 import { mapLimit } from "@/lib/map-limit";
 import type { JobContext } from "@/worker/types";
+import { saveSyllabusModules } from "./modules";
 import { mergeOutline, splitOutline, type OutlineModule } from "./outline";
 import { afterSyllabusChange, loadSyllabus } from "./service";
 
 const POINT_CONCURRENCY = 4;
 
 /**
- * 生成图谱：模块 → 逐个模块的知识点 → 前置关系。
+ * 展开用户确认的模块，再整理前置关系。旧任务可能尚未划分模块。
  * 每一步都先看数据库里有没有结果，所以失败后重试会从断点继续。
  */
 export async function buildSyllabus({ userId, input, report }: JobContext<"syllabus_build">) {
@@ -33,19 +34,7 @@ export async function buildSyllabus({ userId, input, report }: JobContext<"sylla
   if (!current.modules.length) {
     await report(0.05, "划分模块");
     const { modules } = await runTask(userId, syllabusModules, { spec });
-    await db.insert(knowledgePoints).values(
-      modules.map((m, sort) => ({
-        userId,
-        syllabusId,
-        level: "module" as const,
-        name: m.name,
-        description: m.description,
-        weight: m.weight,
-        // 模块的预计知识点数暂存在这里，生成知识点时使用
-        estMinutes: m.pointCount,
-        sort,
-      })),
-    );
+    await saveSyllabusModules(db, userId, syllabusId, modules);
     current = await loadSyllabus(syllabusId);
   }
 

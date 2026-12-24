@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toLogin } from "@/lib/client";
+import { fetchApp, toLogin } from "@/lib/client";
 import type { ExamDraft } from "./types";
 
 type Drafts = Record<string, ExamDraft>;
@@ -50,7 +50,7 @@ export function useDrafts(examId: string, initial: Drafts, onOver: () => void) {
     const send = async () => {
       let status = 0;
       try {
-        const res = await fetch(`/api/exams/${examId}/answers`, {
+        const res = await fetchApp(`/api/exams/${examId}/answers`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ answers }),

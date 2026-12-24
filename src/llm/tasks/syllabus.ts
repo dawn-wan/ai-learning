@@ -8,46 +8,63 @@ const DEMO_MODULES: Record<string, string[]> = {
   数列: ["数列的概念", "等差数列", "等比数列"],
 };
 
+type SyllabusRevision = { modules: SyllabusModule[]; feedback: string };
+
+const syllabusModuleSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().max(500),
+  weight: z.number().min(0),
+  pointCount: z.number().int().min(1).max(40),
+});
+
+export type SyllabusModule = z.infer<typeof syllabusModuleSchema>;
+
 export const syllabusModules = defineTask({
   name: "syllabus_modules",
   task: "syllabus_build",
-  version: 3,
+  version: 4,
+  maxOutputTokens: 3500,
   schema: z.object({
-    modules: z
-      .array(
-        z.object({
-          name: z.string().min(1),
-          description: z.string(),
-          weight: z.number().min(0),
-          pointCount: z.number().int().min(1).max(40),
-        }),
-      )
-      .min(2)
-      .max(15),
+    modules: z.array(syllabusModuleSchema).min(1).max(15),
   }),
   instructions: `你是课程设计专家。为学习目标划分模块。
 要求：
 - 模块之间不重叠，合起来覆盖目标需要的全部内容，按学习的先后顺序排列。
+- description 用一两句话说明模块的范围和重点，只写大纲，不展开具体知识点。
+- 如果提供了上版大纲和修改意见，按意见调整相关模块，保留其余内容；将用户明确增补、排除或强调的范围体现在模块说明中。
 - weight 是该模块在考试中的分值占比（百分数）；不是考试时，表示重要程度占比。合计 100。
 - pointCount 是该模块应拆成多少个知识点。一个知识点大约 10～40 分钟能学完，能单独出题考查。一门完整的考试科目合计通常 60～200 个，小目标按实际需要减少。
 - 考试类目标以最新的官方考试大纲或课程标准为准，不要加入已经删除的内容。
 - 只划分知识内容。不要设「题型专项」「综合模拟」「应试策略」这类模块，练习和模拟由系统另外安排。
 - ${SAFETY_RULE}`,
-  prompt: (i: { spec: string }) => dataBlock("学习目标", i.spec),
-  mock: () => ({
-    modules: Object.entries(DEMO_MODULES).map(([name, points], i) => ({
-      name,
-      description: `演示内容：${name}`,
-      weight: [40, 35, 25][i],
-      pointCount: points.length,
-    })),
-  }),
+  prompt: (i: { spec: string; revision?: SyllabusRevision }) =>
+    [
+      dataBlock("学习目标", i.spec),
+      ...(i.revision
+        ? [dataBlock("上版大纲", i.revision.modules), dataBlock("修改意见", i.revision.feedback)]
+        : []),
+    ].join("\n"),
+  mock: ({ revision }) =>
+    revision
+      ? {
+          modules: revision.modules.map((m, i) =>
+            i === 0 ? { ...m, description: `演示调整：${revision.feedback.slice(0, 480)}` } : m,
+          ),
+        }
+      : {
+          modules: Object.entries(DEMO_MODULES).map(([name, points], i) => ({
+            name,
+            description: `演示内容：${name}`,
+            weight: [40, 35, 25][i],
+            pointCount: points.length,
+          })),
+        },
 });
 
 export const syllabusPoints = defineTask({
   name: "syllabus_points",
   task: "syllabus_build",
-  version: 3,
+  version: 4,
   schema: z.object({
     points: z
       .array(
@@ -65,6 +82,7 @@ export const syllabusPoints = defineTask({
   instructions: `你是课程设计专家。把指定模块拆成知识点。
 要求：
 - 每个知识点 10～40 分钟能学完，能单独出题考查；太大的拆开，太碎的合并。
+- 按已确认的模块说明生成，遵守其中的范围、排除项和重点。
 - 按学习顺序排列。不要写属于其他模块的内容。
 - name 用简短的纯文字，不要写公式，例如写「正弦型函数的图像变换」。
 - description 用一两句话说明包含什么；requirement 说明要达到的程度，例如「理解」「能计算」「能在综合题中应用」。

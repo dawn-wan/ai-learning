@@ -10,7 +10,7 @@ test("从一句话目标到学完第一课", async ({ page }) => {
   await page.getByRole("button", { name: "60 分钟" }).click();
   // 考试日期和目标分必须回答
   await page.getByRole("button", { name: "下一步" }).click();
-  await expect(page.getByRole("button", { name: "确认并生成" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "生成学习大纲" })).toBeHidden();
   await page.getByLabel("考试是哪一天？").fill("2099-06-07");
   await page.getByLabel("目标是多少分？").fill("120");
   await page.getByRole("button", { name: "下一步" }).click();
@@ -18,10 +18,16 @@ test("从一句话目标到学完第一课", async ({ page }) => {
   // 答案带进了目标卡片；清空日期后不能提交
   await expect(page.getByLabel("目标分")).toHaveValue("120");
   await page.getByLabel("考试日期").fill("");
-  await page.getByRole("button", { name: "确认并生成" }).click();
+  await page.getByRole("button", { name: "生成学习大纲" }).click();
   await expect(page.getByText("请填写考试日期")).toBeVisible();
   await page.getByLabel("考试日期").fill("2099-06-07");
-  await page.getByRole("button", { name: "确认并生成" }).click();
+  await page.getByRole("button", { name: "生成学习大纲" }).click();
+  await expect(page.getByRole("heading", { name: "确认学习大纲" })).toBeVisible();
+  await page.getByLabel("大纲修改意见").fill("增加基础方程练习");
+  await page.getByRole("button", { name: "按意见修改大纲" }).click();
+  await expect(page.getByText("演示调整：增加基础方程练习")).toBeVisible();
+  await expect(page).toHaveURL(/\/goals\/new$/);
+  await page.getByRole("button", { name: "没问题，开始生成" }).click();
 
   await expect(page.getByText("还没有核对")).toBeVisible();
   await page.getByRole("link", { name: "知识点图谱" }).click();
@@ -101,7 +107,7 @@ test("危险的目标不能创建，太宽泛的目标先选具体方向", async
   await page.getByLabel("类型").selectOption("skill");
   await page.getByLabel("科目").fill("化学");
   await page.getByLabel("当前水平").fill("零基础");
-  await page.getByRole("button", { name: "确认并生成" }).click();
+  await page.getByRole("button", { name: "生成学习大纲" }).click();
   await expect(page.getByText("不能为这个目标生成学习内容")).toBeVisible();
 
   // 时间明显不够时先提醒
@@ -109,9 +115,9 @@ test("危险的目标不能创建，太宽泛的目标先选具体方向", async
   await page.getByLabel("科目").fill("日语");
   const soon = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
   await page.getByLabel("希望完成的日期").fill(soon);
-  await page.getByRole("button", { name: "确认并生成" }).click();
+  await page.getByRole("button", { name: "生成学习大纲" }).click();
   await expect(page.getByText("很可能达不到目标")).toBeVisible();
-  await expect(page.getByRole("button", { name: /改成每天 \d+ 分钟并创建/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /改成每天 \d+ 分钟并生成大纲/ })).toBeVisible();
   if (process.env.SHOT_DIR) {
     await page.screenshot({ path: `${process.env.SHOT_DIR}/goal-gap.png`, fullPage: true });
   }

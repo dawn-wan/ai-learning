@@ -1,12 +1,14 @@
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb } from "@/db";
-import { generationJobs, goals, lessons, syllabi, users } from "@/db/schema";
+import { getDb, type Tx } from "@/db";
+import { generationJobs, goalOutlineDrafts, goals, lessons, syllabi, users } from "@/db/schema";
 import { enqueueJob, findActiveJob } from "@/features/jobs/service";
+import { saveSyllabusModules } from "@/features/syllabus/modules";
 import { AppError, notFound } from "@/lib/errors";
 import { localDate } from "@/lib/time";
 import { runTask } from "@/llm/gateway";
 import { goalClarify, goalFinalize } from "@/llm/tasks/goal";
+import { checkGoalQuota, lockGoalUser, recordGoalOperation } from "./quota";
 import { reviewGoal } from "./safety";
 import { GAOKAO_VARIANTS, isGaokao, type GoalSpec } from "./spec";
 
@@ -23,6 +25,7 @@ export const clarifyInput = z.object({
 const REQUIRED = new Set(["examVariant", "examDate", "targetScore", "currentLevel", "scope"]);
 
 export async function clarifyGoal(userId: string, text: string) {
+  await checkGoalQuota(userId, true);
   const date = await today(userId);
   const [{ suggestions }, r] = await Promise.all([
     reviewGoal(userId, text),
@@ -64,6 +67,7 @@ export async function draftGoal(
   userId: string,
   input: z.infer<typeof finalizeInput>,
 ): Promise<GoalSpec> {
+  await checkGoalQuota(userId, true);
   const r = await runTask(userId, goalFinalize, { ...input, today: await today(userId) });
   const exam = r.type === "exam";
   const answered = input.answers.find((a) => a.field === "examVariant")?.answer;
@@ -96,11 +100,34 @@ const specColumns = (spec: GoalSpec) => ({
 
 export const syllabusJobKey = (goalId: string) => `syllabus:${goalId}`;
 
-export async function createGoal(userId: string, spec: GoalSpec) {
-  const now = await today(userId);
-  if (spec.examDate && spec.examDate <= now) throw new AppError("考试日期必须在今天之后");
-  if (spec.deadline && spec.deadline <= now) throw new AppError("完成日期必须在今天之后");
-  const goalId = await getDb().transaction(async (tx) => {
+export function validateGoalDates(spec: GoalSpec, day: string, previous?: GoalSpec) {
+  if (spec.examDate && spec.examDate !== previous?.examDate && spec.examDate <= day) {
+    throw new AppError("考试日期必须在今天之后");
+  }
+  if (spec.deadline && spec.deadline !== previous?.deadline && spec.deadline <= day) {
+    throw new AppError("完成日期必须在今天之后");
+  }
+}
+
+export const outlineChanged = () =>
+  new AppError("这版大纲已失效，请重新生成大纲后确认。", 404, "goal_outline_changed");
+
+export async function getOutlineDraft(userId: string, revision: string, db: Tx = getDb()) {
+  const [draft] = await db
+    .select()
+    .from(goalOutlineDrafts)
+    .where(and(eq(goalOutlineDrafts.userId, userId), eq(goalOutlineDrafts.revision, revision)));
+  if (!draft) throw outlineChanged();
+  return draft;
+}
+
+export async function createGoal(userId: string, revision: string) {
+  return getDb().transaction(async (tx) => {
+    const user = await lockGoalUser(tx, userId);
+    const { spec, modules, goalId, jobId } = await getOutlineDraft(userId, revision, tx);
+    if (goalId && jobId) return { id: goalId, jobId };
+    validateGoalDates(spec, localDate(user.timezone));
+    await recordGoalOperation(tx, user, true);
     const [s] = await tx
       .insert(syllabi)
       .values({ userId, subject: spec.subject, title: spec.title })
@@ -109,35 +136,54 @@ export async function createGoal(userId: string, spec: GoalSpec) {
       .insert(goals)
       .values({ userId, syllabusId: s.id, ...specColumns(spec) })
       .returning({ id: goals.id });
-    return g.id;
+    await saveSyllabusModules(tx, userId, s.id, modules);
+    const job = await enqueueJob(
+      userId,
+      "syllabus_build",
+      { goalId: g.id },
+      syllabusJobKey(g.id),
+      tx,
+    );
+    await tx
+      .update(goalOutlineDrafts)
+      .set({ goalId: g.id, jobId: job.id })
+      .where(eq(goalOutlineDrafts.userId, userId));
+    return { id: g.id, jobId: job.id };
   });
-  const job = await enqueueJob(userId, "syllabus_build", { goalId }, syllabusJobKey(goalId));
-  return { id: goalId, jobId: job.id };
 }
 
 export async function updateGoal(userId: string, id: string, spec: GoalSpec) {
-  const goal = await getGoal(userId, id);
-  if (spec.examDate && spec.examDate !== goal.examDate && spec.examDate <= (await today(userId))) {
-    throw new AppError("考试日期必须在今天之后");
-  }
-  const { deadline } = spec;
-  if (deadline && deadline !== goal.spec.deadline && deadline <= (await today(userId))) {
-    throw new AppError("完成日期必须在今天之后");
-  }
-  await getDb().update(goals).set(specColumns(spec)).where(eq(goals.id, id));
+  await getDb().transaction(async (tx) => {
+    const user = await lockGoalUser(tx, userId);
+    const goal = await getGoal(userId, id, tx);
+    assertGoalEditable(goal);
+    validateGoalDates(spec, localDate(user.timezone), goal.spec);
+    await recordGoalOperation(tx, user);
+    await tx.update(goals).set(specColumns(spec)).where(eq(goals.id, id));
+  });
+}
+
+export function assertGoalEditable(goal: { status: string }) {
+  if (goal.status === "building") throw new AppError("请等知识点生成完成后再修改目标。", 409);
 }
 
 export async function setGoalArchived(userId: string, id: string, archived: boolean) {
-  await getGoal(userId, id);
-  await getDb()
-    .update(goals)
-    .set({ status: archived ? "archived" : "active" })
-    .where(and(eq(goals.id, id), ne(goals.status, "building")));
+  await getDb().transaction(async (tx) => {
+    const user = await lockGoalUser(tx, userId);
+    const goal = await getGoal(userId, id, tx);
+    assertGoalEditable(goal);
+    const status = archived ? "archived" : "active";
+    if (status === goal.status) return;
+    await recordGoalOperation(tx, user);
+    await tx.update(goals).set({ status }).where(eq(goals.id, id));
+  });
 }
 
 export async function deleteGoal(userId: string, id: string) {
-  const goal = await getGoal(userId, id);
   await getDb().transaction(async (tx) => {
+    const user = await lockGoalUser(tx, userId);
+    const goal = await getGoal(userId, id, tx);
+    await recordGoalOperation(tx, user);
     await tx.delete(goals).where(eq(goals.id, id));
     const [other] = await tx
       .select({ id: goals.id })
@@ -148,8 +194,8 @@ export async function deleteGoal(userId: string, id: string) {
   });
 }
 
-export async function getGoal(userId: string, id: string) {
-  const [goal] = await getDb()
+export async function getGoal(userId: string, id: string, db: Tx = getDb()) {
+  const [goal] = await db
     .select()
     .from(goals)
     .where(and(eq(goals.id, id), eq(goals.userId, userId)));

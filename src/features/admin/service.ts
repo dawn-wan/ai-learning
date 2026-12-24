@@ -1,4 +1,5 @@
 import { and, count, desc, eq, gte, max, ne, sum } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db";
 import {
   attempts,
@@ -24,7 +25,14 @@ export async function listUserStats(adminId: string) {
   const since = new Date(Date.now() - 30 * 86_400_000);
   const [list, goalRows, attemptRows, costRows] = await Promise.all([
     db
-      .select({ id: users.id, name: users.name, role: users.role, createdAt: users.createdAt })
+      .select({
+        id: users.id,
+        name: users.name,
+        role: users.role,
+        createdAt: users.createdAt,
+        maxGoals: users.maxGoals,
+        dailyGoalOperations: users.dailyGoalOperations,
+      })
       .from(users)
       .orderBy(users.createdAt),
     db
@@ -55,6 +63,25 @@ export async function listUserStats(adminId: string) {
   });
 }
 export type UserStats = Awaited<ReturnType<typeof listUserStats>>[number];
+
+export const goalLimitsInput = z.object({
+  maxGoals: z.int32().min(0),
+  dailyGoalOperations: z.int32().min(0),
+});
+
+export async function setUserGoalLimits(
+  adminId: string,
+  userId: string,
+  limits: z.infer<typeof goalLimitsInput>,
+) {
+  await assertAdmin(adminId);
+  const [user] = await getDb()
+    .update(users)
+    .set(limits)
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  if (!user) throw notFound("用户");
+}
 
 export async function getUserForAdmin(adminId: string, id: string) {
   await assertAdmin(adminId);

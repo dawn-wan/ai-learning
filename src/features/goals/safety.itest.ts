@@ -6,13 +6,13 @@ import { enableDemo } from "@/features/llm-settings/service";
 import { addMaterial, listMaterials } from "@/features/materials/service";
 import { clearMocks, setMock } from "@/llm/adapters/mock";
 import { gatewayConfig } from "@/llm/gateway";
-import { createTestGoal, demoSpec } from "@/test-goal";
+import { createDemoGoal, createTestGoal, demoSpec } from "@/test-goal";
 import { createTestUser } from "@/test-utils";
 import { createTestQueue } from "@/worker/test-queue";
 import { sampleText } from "./safety";
 import { clarifyGoal, getGoal, listGoals } from "./service";
 import { describeSpec, type GoalSpec } from "./spec";
-import { editGoal, submitGoal } from "./submit";
+import { editGoal, previewGoal } from "./submit";
 
 gatewayConfig.backoffMs = 0;
 const queue = createTestQueue();
@@ -43,7 +43,7 @@ describe("危险的目标", () => {
     await expect(clarifyGoal(userId, "学会制作炸药")).rejects.toThrow("不能为这个目标生成");
     for (const patch of [{ title: "制作炸药" }, { notes: "重点讲怎么做炸药" }]) {
       // accept 只能跳过时间提醒，不能跳过安全检查
-      await expect(submitGoal(userId, { ...skill, ...patch }, true)).rejects.toThrow(
+      await expect(previewGoal(userId, { ...skill, ...patch }, true)).rejects.toThrow(
         "不能为这个目标生成",
       );
     }
@@ -59,14 +59,14 @@ describe("危险的目标", () => {
     setMock("goal_review", () => {
       throw new Error("服务不可用");
     });
-    await expect(submitGoal(userId, skill, true)).rejects.toThrow();
+    await expect(previewGoal(userId, skill, true)).rejects.toThrow();
     expect(await listGoals(userId)).toEqual([]);
   });
 
   it("敏感但正当的目标限定范围，并带进生成内容的要求；用户不能自己改掉", async () => {
     const userId = await demoUser();
-    const r = await submitGoal(userId, { ...skill, title: "渗透测试入门" }, true);
-    const { id } = r as { id: string };
+    const { id } = await createDemoGoal(userId, { ...skill, title: "渗透测试入门" });
+    await queue.drain();
     const saved = (await getGoal(userId, id)).spec;
     expect(saved.limits).toContain("只讲原理");
     expect(describeSpec(saved)).toContain("安全要求：");
@@ -120,7 +120,7 @@ describe("不清晰的目标", () => {
     expect(clear.questions.find((q) => q.field === "currentLevel")!.required).toBe(true);
     expect(clear.questions.find((q) => q.field === "dailyMinutes")!.required).toBe(false);
     await expect(
-      submitGoal(userId, { ...skill, title: "变优秀", subject: "人生" }, true),
+      previewGoal(userId, { ...skill, title: "变优秀", subject: "人生" }, true),
     ).rejects.toThrow("目标太宽泛");
   });
 });
@@ -131,25 +131,28 @@ describe("时间不够", () => {
   it("先提醒，不创建；看过后可以照样创建", async () => {
     const userId = await demoUser();
     const spec = { ...rush, deadline: inDays(40) };
-    const r = await submitGoal(userId, spec, false);
+    const r = await previewGoal(userId, spec, false);
     expect(r).toMatchObject({ warning: { low: 200, high: 300, date: spec.deadline } });
     const { warning } = r as Extract<typeof r, { warning: unknown }>;
     expect(warning.available).toBeGreaterThanOrEqual(39);
     // 200 小时分到约 40 天，每天约 300 分钟
     expect(warning.dailyNeeded).toBeGreaterThanOrEqual(300);
     expect(await listGoals(userId)).toEqual([]);
-    expect(await submitGoal(userId, spec, true)).toHaveProperty("id");
+    expect(await previewGoal(userId, spec, true)).toHaveProperty("outline");
+    expect(await listGoals(userId)).toEqual([]);
   });
 
-  it("时间够、没有期限或估不出来时直接创建", async () => {
+  it("时间够、没有期限或估不出来时直接预览大纲", async () => {
     const userId = await demoUser();
-    expect(await submitGoal(userId, { ...rush, deadline: inDays(400) }, false)).toHaveProperty(
-      "id",
+    expect(await previewGoal(userId, { ...rush, deadline: inDays(400) }, false)).toHaveProperty(
+      "outline",
     );
-    expect(await submitGoal(userId, rush, false)).toHaveProperty("id");
+    expect(await previewGoal(userId, rush, false)).toHaveProperty("outline");
     setMock("goal_estimate", () => {
       throw new Error("服务不可用");
     });
-    expect(await submitGoal(userId, { ...rush, deadline: inDays(5) }, false)).toHaveProperty("id");
+    expect(await previewGoal(userId, { ...rush, deadline: inDays(5) }, false)).toHaveProperty(
+      "outline",
+    );
   }, 20_000);
 });

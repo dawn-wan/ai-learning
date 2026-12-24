@@ -1,4 +1,4 @@
-import { jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export type UserSettings = {
   currency?: string;
@@ -14,6 +14,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash"),
   role: text("role").$type<"admin" | "user">().notNull().default("user"),
   timezone: text("timezone").notNull().default("Asia/Shanghai"),
+  maxGoals: integer("max_goals").notNull().default(2),
+  dailyGoalOperations: integer("daily_goal_operations").notNull().default(2),
   settings: jsonb("settings").$type<UserSettings>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })

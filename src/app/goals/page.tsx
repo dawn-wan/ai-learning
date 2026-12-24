@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader, Progress } from "@/components/ui";
+import { getGoalQuota } from "@/features/goals/quota";
 import { listGoals } from "@/features/goals/service";
 import { GOAL_TYPES } from "@/features/goals/spec";
 import { getCurrentUserId } from "@/lib/current-user";
@@ -8,11 +9,13 @@ import { getCurrentUserId } from "@/lib/current-user";
 export const metadata: Metadata = { title: "目标" };
 
 export default async function GoalsPage() {
-  const goals = await listGoals(await getCurrentUserId());
+  const userId = await getCurrentUserId();
+  const [goals, quota] = await Promise.all([listGoals(userId), getGoalQuota(userId)]);
   return (
     <>
       <PageHeader
         title="学习目标"
+        description={`已保留 ${quota.total} / ${quota.maxGoals} 个目标 · 今日还可操作 ${quota.remaining} / ${quota.dailyGoalOperations} 次`}
         actions={goals.length > 0 && <ButtonLink href="/goals/new">新建目标</ButtonLink>}
       />
       {!goals.length && (

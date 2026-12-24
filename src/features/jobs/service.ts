@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, type Tx } from "@/db";
 import { generationJobs } from "@/db/schema";
 import { AppError, notFound } from "@/lib/errors";
 import type { JobInputs, JobType } from "@/worker/types";
@@ -13,8 +13,8 @@ export async function enqueueJob<T extends JobType>(
   type: T,
   input: JobInputs[T],
   dedupeKey?: string,
+  db: Tx = getDb(),
 ): Promise<{ id: string; created: boolean }> {
-  const db = getDb();
   const queue = getQueue();
   for (let i = 0; i < 3; i++) {
     const created = await db.transaction(async (tx) => {

@@ -1,4 +1,5 @@
 import { createGoal, getGoal } from "@/features/goals/service";
+import { previewGoal } from "@/features/goals/submit";
 import type { GoalSpec } from "@/features/goals/spec";
 import { enableDemo } from "@/features/llm-settings/service";
 import { loadSyllabus } from "@/features/syllabus/service";
@@ -22,6 +23,12 @@ export const demoSpec: GoalSpec = {
   notes: "",
 };
 
+export async function createDemoGoal(userId: string, spec: GoalSpec) {
+  const { outline } = await previewGoal(userId, spec, true);
+  if (!outline) throw new Error("演示目标没有生成大纲");
+  return createGoal(userId, outline.revision);
+}
+
 /** 用演示模型建好一个目标和图谱，供各模块的测试使用。 */
 export async function createTestGoal(
   queue: ReturnType<typeof createTestQueue>,
@@ -29,7 +36,7 @@ export async function createTestGoal(
 ) {
   const userId = await createTestUser();
   await enableDemo(userId);
-  const { id } = await createGoal(userId, { ...demoSpec, ...spec });
+  const { id } = await createDemoGoal(userId, { ...demoSpec, ...spec });
   await queue.drain();
   const goal = await getGoal(userId, id);
   const { points, modules, edges } = await loadSyllabus(goal.syllabusId);

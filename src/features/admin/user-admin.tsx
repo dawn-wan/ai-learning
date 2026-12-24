@@ -60,8 +60,50 @@ function AddUser() {
   );
 }
 
+function GoalLimits({ user, onClose }: { user: UserStats; onClose: () => void }) {
+  const { run, busy, error } = useAction();
+  return (
+    <form
+      aria-label={`${user.name}的目标额度`}
+      className="flex w-full flex-wrap items-end gap-3 rounded-lg bg-sunken p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const values = new FormData(e.currentTarget);
+        const saved = await run(() =>
+          call(`/api/users/${user.id}/goal-limits`, "PUT", {
+            maxGoals: Number(values.get("maxGoals")),
+            dailyGoalOperations: Number(values.get("dailyGoalOperations")),
+          }),
+        );
+        if (saved) onClose();
+      }}
+    >
+      <Field label="目标数量上限">
+        <Input name="maxGoals" type="number" min={0} required defaultValue={user.maxGoals} />
+      </Field>
+      <Field label="每日操作上限">
+        <Input
+          name="dailyGoalOperations"
+          type="number"
+          min={0}
+          required
+          defaultValue={user.dailyGoalOperations}
+        />
+      </Field>
+      <Button type="submit" disabled={busy}>
+        保存额度
+      </Button>
+      <Button variant="ghost" disabled={busy} onClick={onClose}>
+        取消
+      </Button>
+      {error && <Notice tone="bad">{error}</Notice>}
+    </form>
+  );
+}
+
 export function UserAdmin({ me, list, open }: { me: string; list: UserStats[]; open: boolean }) {
   const [target, setTarget] = useState<string | null>(null);
+  const [quotaTarget, setQuotaTarget] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const { run, busy, error } = useAction();
   return (
@@ -69,9 +111,7 @@ export function UserAdmin({ me, list, open }: { me: string; list: UserStats[]; o
       <AddUser />
       <Card>
         <h2 className="mb-1 font-semibold">全部用户</h2>
-        <p className="mb-4 text-sm text-muted">
-          用户之间互相看不到数据。你可以查看他们的学习情况，但不能代替他们操作。
-        </p>
+        <p className="mb-4 text-sm text-muted">可以查看用户的学习情况并调整目标额度。</p>
         <label className="mb-4 flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -97,6 +137,9 @@ export function UserAdmin({ me, list, open }: { me: string; list: UserStats[]; o
                   {u.lastAnswerAt &&
                     ` · 最近作答 ${new Date(u.lastAnswerAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}`}
                 </p>
+                <p className="mt-1 text-muted">
+                  最多保留 {u.maxGoals} 个目标 · 每天可操作 {u.dailyGoalOperations} 次
+                </p>
               </div>
               {target !== u.id && (
                 <>
@@ -107,6 +150,11 @@ export function UserAdmin({ me, list, open }: { me: string; list: UserStats[]; o
                   >
                     学习情况
                   </Link>
+                  {quotaTarget !== u.id && (
+                    <Button variant="ghost" onClick={() => setQuotaTarget(u.id)}>
+                      设置目标额度
+                    </Button>
+                  )}
                   {u.id !== me && (
                     <Button
                       variant="ghost"
@@ -148,6 +196,7 @@ export function UserAdmin({ me, list, open }: { me: string; list: UserStats[]; o
                   </Button>
                 </form>
               )}
+              {quotaTarget === u.id && <GoalLimits user={u} onClose={() => setQuotaTarget(null)} />}
             </li>
           ))}
         </ul>

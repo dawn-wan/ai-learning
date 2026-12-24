@@ -69,6 +69,12 @@ test("管理员添加用户；普通用户改不了配置，先摸底，会的�
   await page.getByLabel("初始密码").fill(user.password);
   await page.getByRole("button", { name: "添加", exact: true }).click();
   await expect(page.getByText("已添加「小明」")).toBeVisible();
+  const mingRow = page.getByRole("listitem").filter({ hasText: "小明" });
+  await mingRow.getByRole("button", { name: "设置目标额度" }).click();
+  await mingRow.getByLabel("目标数量上限").fill("1");
+  await mingRow.getByLabel("每日操作上限").fill("3");
+  await mingRow.getByRole("button", { name: "保存额度" }).click();
+  await expect(mingRow).toContainText("最多保留 1 个目标 · 每天可操作 3 次");
 
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   const ming = await context.newPage();
@@ -97,9 +103,12 @@ test("管理员添加用户；普通用户改不了配置，先摸底，会的�
   await ming.getByLabel("考试是哪一天？").fill("2099-06-07");
   await ming.getByLabel("目标是多少分？").fill("120");
   await ming.getByRole("button", { name: "下一步" }).click();
-  await ming.getByRole("button", { name: "确认并生成" }).click();
+  await ming.getByRole("button", { name: "生成学习大纲" }).click();
+  await ming.getByRole("button", { name: "没问题，开始生成" }).click();
   await expect(ming.getByText("先测一下，会的就不用从头学")).toBeVisible({ timeout: 30_000 });
   await shot(ming, "goal-new");
+  await ming.goto("/goals/new");
+  await expect(ming.getByText("最多可保留 1 个目标", { exact: false })).toBeVisible();
   await ming.goto("/");
   await expect(ming.getByText("先测一下，会的就不用从头学")).toBeVisible();
   await shot(ming, "home-new");

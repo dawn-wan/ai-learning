@@ -97,6 +97,10 @@ beforeAll(async () => {
     .insert(schema.answerPhotos)
     .values({ userId: a.id, questionId: q.id, text: SECRET })
     .returning();
+  const [outline] = await getDb()
+    .select({ revision: schema.goalOutlineDrafts.revision })
+    .from(schema.goalOutlineDrafts)
+    .where(eq(schema.goalOutlineDrafts.userId, a.id));
   const first = async (table: string) => {
     const { rows } = await getDb().execute<{ id: string }>(
       sql`select id from ${sql.identifier(table)} where user_id = ${a.id} order by created_at limit 1`,
@@ -106,6 +110,7 @@ beforeAll(async () => {
   };
   Object.assign(ids, {
     goals: g.goalId,
+    outline: outline.revision,
     syllabi: g.syllabusId,
     "knowledge-points": g.points[0].id,
     lessons: lesson.id,
@@ -170,6 +175,8 @@ const foreign: Record<string, (() => unknown)[]> = {
   "POST exams/[id]/grade": [() => null],
   "POST exams/[id]/start": [() => null],
   "POST exams/[id]/submit": [() => null],
+  "POST goals": [() => ({ revision: ids.outline })],
+  "PUT goals/outline": [() => ({ revision: ids.outline, feedback: "修改大纲" })],
   "PUT goals/[id]": [() => demoSpec],
   "DELETE goals/[id]": [() => null],
   "POST goals/[id]/archive": [() => ({ archived: true })],
@@ -234,6 +241,7 @@ const foreign: Record<string, (() => unknown)[]> = {
 /** 只有管理员能用 */
 const adminOnly: Record<string, unknown> = {
   "POST users": { username: "新用户", password: "newpassword" },
+  "PUT users/[id]/goal-limits": { maxGoals: 1, dailyGoalOperations: 3 },
   "PUT users/[id]/password": { password: "newpassword" },
   "PUT auth/registration": { open: true },
   "PUT llm/budget": { day: 1, month: null },
@@ -243,9 +251,9 @@ const adminOnly: Record<string, unknown> = {
 /** 只操作当前用户自己的数据，入参里没有任何 id */
 const ownOnly = [
   "POST asks",
-  "POST goals",
   "POST goals/clarify",
   "POST goals/draft",
+  "POST goals/outline",
   "PUT auth/password",
 ];
 const noLogin = ["POST auth/login", "POST auth/logout", "POST auth/register", "POST auth/setup"];

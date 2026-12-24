@@ -17,7 +17,7 @@ import { Button, cn, Loading, Notice, Textarea } from "@/components/ui";
 import { useAction } from "@/components/use-action";
 import { StartButton } from "@/features/practice/start-button";
 import type { StudentAnswer } from "@/features/practice/types";
-import { call, errorText } from "@/lib/client";
+import { call, errorText, fetchApp } from "@/lib/client";
 import type { TutorContext, TutorState } from "./service";
 
 export type TutorTarget = {
@@ -118,7 +118,7 @@ function Panel({ target, onClose }: { target: TutorTarget; onClose: () => void }
       ]);
     setMessages((m) => [...m, { id: `${id}q`, role: "user", content: question }]);
     try {
-      const res = await fetch("/api/tutor", {
+      const res = await fetchApp("/api/tutor", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

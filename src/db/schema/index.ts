@@ -1,5 +1,6 @@
 export * from "./jobs";
 export * from "./learning";
+export * from "./goal-management";
 export * from "./llm";
 export * from "./users";
 export * from "./auth";

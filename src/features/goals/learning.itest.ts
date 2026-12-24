@@ -24,10 +24,10 @@ import {
 import { AppError } from "@/lib/errors";
 import { clearMocks, setMock } from "@/llm/adapters/mock";
 import { gatewayConfig } from "@/llm/gateway";
-import { demoSpec } from "@/test-goal";
+import { createDemoGoal, demoSpec } from "@/test-goal";
 import { createTestUser } from "@/test-utils";
 import { createTestQueue } from "@/worker/test-queue";
-import { clarifyGoal, createGoal, deleteGoal, draftGoal, getGoal, listGoals } from "./service";
+import { clarifyGoal, deleteGoal, draftGoal, getGoal, listGoals } from "./service";
 import { goalSpecSchema, type GoalSpec } from "./spec";
 
 const queue = createTestQueue();
@@ -43,7 +43,7 @@ async function demoUser() {
 
 async function builtGoal() {
   const userId = await demoUser();
-  const { id, jobId } = await createGoal(userId, demoSpec);
+  const { id, jobId } = await createDemoGoal(userId, demoSpec);
   await queue.drain();
   expect((await getJob(userId, jobId)).error).toBeNull();
   const goal = await getGoal(userId, id);
@@ -166,7 +166,7 @@ describe("图谱生成", () => {
         ],
       };
     });
-    const { id, jobId } = await createGoal(userId, demoSpec);
+    const { id, jobId } = await createDemoGoal(userId, demoSpec);
     await queue.drain();
     expect((await getJob(userId, jobId)).status).toBe("failed");
     expect((await getGoal(userId, id)).status).toBe("building");

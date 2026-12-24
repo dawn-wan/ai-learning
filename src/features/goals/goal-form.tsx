@@ -24,7 +24,7 @@ export function GoalForm({
   error: string;
   /** 按现在的安排到不了目标 */
   warning?: GapWarning;
-  /** accept：看过提醒，仍然要创建 */
+  /** accept：看过提醒，继续生成大纲 */
   onSubmit: (spec: GoalSpec, accept: boolean) => void;
 }) {
   const [spec, setSpec] = useState<GoalSpec>(initial);
@@ -197,11 +197,11 @@ export function GoalForm({
                     variant="secondary"
                     onClick={() => submit({ dailyMinutes: longer }, true)}
                   >
-                    改成每天 {longer} 分钟并创建
+                    改成每天 {longer} 分钟并生成大纲
                   </Button>
                 )}
                 <Button type="button" variant="secondary" onClick={() => submit({}, true)}>
-                  不改，优先学重要内容
+                  按原安排生成大纲
                 </Button>
               </div>
             </Notice>

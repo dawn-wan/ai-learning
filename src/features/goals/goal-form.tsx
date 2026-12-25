@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Field, Input, Notice, Select, Textarea } from "@/components/ui";
+import { Button, Card, Field, Input, Loading, Notice, Select, Textarea } from "@/components/ui";
 import type { GapWarning } from "./submit";
 import { DETAIL_LEVELS, GAOKAO_VARIANTS, GOAL_TYPES, goalSpecSchema, type GoalSpec } from "./spec";
 
@@ -14,6 +14,7 @@ export function GoalForm({
   initial,
   submitLabel,
   busy,
+  busyLabel = "正在保存目标",
   error,
   warning,
   onSubmit,
@@ -21,6 +22,7 @@ export function GoalForm({
   initial: GoalSpec;
   submitLabel: string;
   busy: boolean;
+  busyLabel?: string;
   error: string;
   /** 按现在的安排到不了目标 */
   warning?: GapWarning;
@@ -48,6 +50,7 @@ export function GoalForm({
   });
 
   function submit(patch: Partial<GoalSpec> = {}, accept = false) {
+    if (busy) return;
     set(patch);
     const parsed = goalSpecSchema.safeParse({ ...spec, ...patch });
     if (!parsed.success) {
@@ -174,7 +177,7 @@ export function GoalForm({
           </Field>
         </div>
         <div className="sm:col-span-2">
-          <Field label="其他要求" hint="例如想重点学哪部分、用什么教材">
+          <Field label="其他要求" hint="可以只学自己的薄弱点，例如只学物理力学，跳过已掌握的章节。">
             <Textarea {...text("notes")} />
           </Field>
         </div>
@@ -213,9 +216,7 @@ export function GoalForm({
           </div>
         )}
         <div className="sm:col-span-2">
-          <Button type="submit" disabled={busy}>
-            {busy ? "处理中" : submitLabel}
-          </Button>
+          {busy ? <Loading label={busyLabel} /> : <Button type="submit">{submitLabel}</Button>}
         </div>
       </form>
     </Card>

@@ -1,7 +1,25 @@
 import { expect, test } from "@playwright/test";
 
 test("从一句话目标到学完第一课", async ({ page }) => {
+  const loadingLabels = new Map([
+    ["POST /api/goals/clarify", "正在分析目标"],
+    ["POST /api/goals/draft", "正在整理目标"],
+    ["POST /api/goals/outline", "正在生成学习大纲"],
+    ["PUT /api/goals/outline", "正在修改学习大纲"],
+    ["POST /api/goals", "正在添加目标"],
+  ]);
+  await page.route(/\/api\/goals(?:\/(?:clarify|draft|outline))?$/, async (route) => {
+    const request = route.request();
+    const label = loadingLabels.get(`${request.method()} ${new URL(request.url()).pathname}`);
+    if (label) await expect(page.getByRole("status").filter({ hasText: label })).toBeVisible();
+    await route.continue();
+  });
+
   await page.goto("/goals/new");
+  await expect(page.getByText("可以只学自己的薄弱点", { exact: false })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "高中物理只补力学，重点练受力分析" }),
+  ).toBeVisible();
   await page.getByLabel("你想学什么？").fill("高考数学考到 120 分");
   await page.getByRole("button", { name: "下一步" }).click();
 
@@ -17,15 +35,19 @@ test("从一句话目标到学完第一课", async ({ page }) => {
 
   // 答案带进了目标卡片；清空日期后不能提交
   await expect(page.getByLabel("目标分")).toHaveValue("120");
+  await expect(page.getByText("例如只学物理力学", { exact: false })).toBeVisible();
   await page.getByLabel("考试日期").fill("");
   await page.getByRole("button", { name: "生成学习大纲" }).click();
   await expect(page.getByText("请填写考试日期")).toBeVisible();
   await page.getByLabel("考试日期").fill("2099-06-07");
   await page.getByRole("button", { name: "生成学习大纲" }).click();
   await expect(page.getByRole("heading", { name: "确认学习大纲" })).toBeVisible();
-  await page.getByLabel("大纲修改意见").fill("增加基础方程练习");
+  await expect(page.getByText("可以只学自己的薄弱点", { exact: false })).toBeVisible();
+  const feedback = page.getByLabel("大纲修改意见");
+  await expect(feedback).toHaveAttribute("placeholder", /只保留物理力学/);
+  await feedback.fill("只补薄弱的方程，跳过已掌握的函数和数列");
   await page.getByRole("button", { name: "按意见修改大纲" }).click();
-  await expect(page.getByText("演示调整：增加基础方程练习")).toBeVisible();
+  await expect(page.getByText("演示调整：只补薄弱的方程，跳过已掌握的函数和数列")).toBeVisible();
   await expect(page).toHaveURL(/\/goals\/new$/);
   await page.getByRole("button", { name: "没问题，开始生成" }).click();
 

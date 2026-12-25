@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Button, Card, cn, Field, Input, Loading, Notice, Textarea } from "@/components/ui";
 import { useAction } from "@/components/use-action";
 import { call } from "@/lib/client";
@@ -13,7 +13,12 @@ import type { GapWarning, previewGoal, reviseGoalOutline } from "./submit";
 type Clarified = Awaited<ReturnType<typeof clarifyGoal>>;
 type Outline = Awaited<ReturnType<typeof reviseGoalOutline>>;
 
-const EXAMPLES = ["2027 年高考数学考到 120 分", "三个月学会 React", "通过英语六级"];
+const EXAMPLES = [
+  "2027 年高考数学考到 120 分",
+  "三个月学会 React",
+  "通过英语六级",
+  "高中物理只补力学，重点练受力分析",
+];
 
 const EMPTY: GoalSpec = {
   type: "exam",
@@ -42,6 +47,8 @@ export function GoalWizard() {
   const [warning, setWarning] = useState<GapWarning>();
   const [outline, setOutline] = useState<Outline>();
   const [feedback, setFeedback] = useState("");
+  const [outlineAction, setOutlineAction] = useState<"revise" | "confirm">("revise");
+  const [navigating, startNavigation] = useTransition();
   const { run, busy, error, setError } = useAction();
 
   async function clarify(goal: string) {
@@ -56,6 +63,7 @@ export function GoalWizard() {
   }
 
   if (outline) {
+    const pending = busy || navigating;
     return (
       <Card className="flex flex-col gap-5">
         <div>
@@ -75,6 +83,8 @@ export function GoalWizard() {
           className="flex flex-col gap-3"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (pending || !feedback.trim()) return;
+            setOutlineAction("revise");
             const revised = await run(
               () =>
                 call<Outline>("/api/goals/outline", "PUT", {
@@ -89,36 +99,39 @@ export function GoalWizard() {
             }
           }}
         >
-          <Field label="大纲修改意见">
+          <Field label="大纲修改意见" hint="可以只学自己的薄弱点，告诉我们要保留哪些内容。">
             <Textarea
               maxLength={1000}
-              disabled={busy}
+              disabled={pending}
               value={feedback}
               onChange={(e) => setFeedback(e.target.value)}
-              placeholder="例如增加基础概念，缩减综合应用"
+              placeholder="例如只保留物理力学，重点练受力分析，去掉电学"
             />
           </Field>
           {error && <Notice tone="bad">{error}</Notice>}
-          {busy && <Loading label="正在处理大纲" />}
+          {pending && (
+            <Loading label={outlineAction === "confirm" ? "正在添加目标" : "正在修改学习大纲"} />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={busy || !!feedback.trim()}
+              disabled={pending || !!feedback.trim()}
               onClick={async () => {
+                setOutlineAction("confirm");
                 const result = await run(
                   () => call<{ id: string }>("/api/goals", "POST", { revision: outline.revision }),
                   { refresh: false },
                 );
-                if (result) router.push(`/goals/${result.id}`);
+                if (result) startNavigation(() => router.push(`/goals/${result.id}`));
               }}
             >
               没问题，开始生成
             </Button>
-            <Button type="submit" variant="secondary" disabled={busy || !feedback.trim()}>
+            <Button type="submit" variant="secondary" disabled={pending || !feedback.trim()}>
               按意见修改大纲
             </Button>
             <Button
               variant="ghost"
-              disabled={busy}
+              disabled={pending}
               onClick={() => {
                 setOutline(undefined);
                 setFeedback("");
@@ -141,6 +154,7 @@ export function GoalWizard() {
           initial={draft}
           submitLabel="生成学习大纲"
           busy={busy}
+          busyLabel="正在生成学习大纲"
           error={error}
           warning={warning}
           onSubmit={async (spec, accept) => {
@@ -192,6 +206,7 @@ export function GoalWizard() {
           className="flex flex-col gap-6"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (busy) return;
             const r = await run(
               () =>
                 call<GoalSpec>("/api/goals/draft", "POST", {
@@ -219,6 +234,7 @@ export function GoalWizard() {
                     <button
                       key={o}
                       type="button"
+                      disabled={busy}
                       aria-pressed={answers[i] === o}
                       onClick={() => setAnswers({ ...answers, [i]: o })}
                       className={cn(
@@ -235,6 +251,7 @@ export function GoalWizard() {
               )}
               <Input
                 aria-label={q.question}
+                disabled={busy}
                 required={q.required}
                 type={q.field === "examDate" ? "date" : "text"}
                 placeholder={q.options.length ? "或者自己填写" : ""}
@@ -265,17 +282,25 @@ export function GoalWizard() {
         className="flex flex-col gap-4"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (busy) return;
           await clarify(text);
         }}
       >
-        <Field label="你想学什么？" hint="说清楚想达到的结果，效果更好">
-          <Textarea required autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+        <Field label="你想学什么？" hint="可以只学自己的薄弱点，写下想补的知识和想达到的目标。">
+          <Textarea
+            required
+            autoFocus
+            disabled={busy}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
         </Field>
         <div className="flex flex-wrap gap-2">
           {EXAMPLES.map((x) => (
             <button
               key={x}
               type="button"
+              disabled={busy}
               onClick={() => setText(x)}
               className="rounded-lg bg-sunken px-3 py-2 text-sm text-muted hover:text-fg"
             >
